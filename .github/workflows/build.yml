@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The merge queue waits for the required checks, which would otherwise never run on its branches.
+  merge_group:
 
 permissions:
   contents: read
