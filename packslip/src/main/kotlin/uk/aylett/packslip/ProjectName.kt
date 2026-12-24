@@ -55,14 +55,16 @@ public value class ProjectName private constructor(
     private val LABEL = Regex("[a-z0-9]([a-z0-9-]*[a-z0-9])?")
     private val SEGMENT = Regex("[A-Za-z0-9._~-]+")
 
-    /** Whether [value] is a full project name, as a manifest must give it. */
-    public fun isValid(value: String): Boolean {
+    private fun isValid(value: String): Boolean {
       val parts = value.split('/')
       val labels = parts.first().split('.')
       return labels.size > 1 &&
         labels.all(LABEL::matches) &&
         parts.drop(1).all { SEGMENT.matches(it) && it != "." && it != ".." }
     }
+
+    /** Reads a full project name, as a manifest must give it, or returns null if it is not one. */
+    public fun of(value: String): ProjectName? = if (isValid(value)) ProjectName(value) else null
 
     /**
      * Reads a name as mise does: a first segment without a dot cannot be a host, so it is the owner
