@@ -75,6 +75,7 @@ sealed interface ReleaseStatus {
  *
  * This belongs to the process and not to a screen, as installing and updating carry on without one.
  *
+ * @param correctCase spells a project's name as its owner does. It may fail.
  * @param findRelease finds the latest release that this device can use, given the last one accepted
  * @param installApk hands over an APK, after which [onInstalled] or [onNotInstalled] is called
  * @param isPresent whether there is an app of this name on the device
@@ -87,6 +88,7 @@ class TrackedProjects(
   private val installApk: (InstallRequest) -> Unit,
   private val isPresent: (String) -> Boolean,
   private val onApprovalNeeded: (ProjectName) -> Unit,
+  private val correctCase: (ProjectName) -> ProjectName,
   private val findRelease:
     (ProjectReference, AcceptedRelease?, (ReleaseStatement) -> Boolean) -> FoundRelease,
 ) {
@@ -102,13 +104,36 @@ class TrackedProjects(
     val adding =
       change { projects ->
         val (same, others) = projects.partition { it.isFor(reference.project) }
-        others + TrackedProject(reference, same.firstOrNull()?.installed)
+        // This stops anything else from checking it before we have corrected its name.
+        others +
+          TrackedProject(reference, same.firstOrNull()?.installed, ReleaseStatus.Checking)
       }
     return scope.launch {
       adding.join()
-      check(reference).join()
+      val corrected = reference.copy(project = withContext(Dispatchers.IO) { correct(reference) })
+      change { projects ->
+        projects.map {
+          if (it.reference == reference) {
+            it.copy(reference = corrected, status = ReleaseStatus.Unknown)
+          } else {
+            it
+          }
+        }
+      }.join()
+      check(corrected).join()
     }
   }
+
+  private fun correct(reference: ProjectReference): ProjectName =
+    try {
+      correctCase(reference.project)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      // The name works however it is spelt. Anything else that is wrong will also fail the check,
+      // which can tell the user.
+      reference.project
+    }
 
   /** Forgets whom we trusted to sign the project, but leaves its app alone. */
   fun remove(reference: ProjectReference) {
