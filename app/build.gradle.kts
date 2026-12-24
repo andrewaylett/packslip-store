@@ -35,6 +35,8 @@ android {
 }
 
 dependencies {
+  implementation(project(":packslip"))
+
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.activity.compose)
 
