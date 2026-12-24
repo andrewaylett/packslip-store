@@ -89,6 +89,10 @@ packslip 1.12.2 and mise 2026.12.16.
 - **What we release is minified**, and Sigstore's library finds much of itself by reflection. So the
   build also runs some of the device tests with `-PtestMinified`. That keeps a little more than a
   real release does, for the tests' own sake, but nothing of Sigstore's.
+- **The tests cannot see what R8 does to our own code**, because they need its names. So
+  `use-release.sh` also drives the real release build from outside, and has it look for its own latest
+  release.
+- **Load resources by absolute path.** R8 moves classes to other packages, and the files stay behind.
 - **Do not rename `release.yml`**, or move the job that signs the manifest out of it. Consumers,
   ourselves included, remember which workflow signed, and ask the user when that changes.
 
