@@ -47,6 +47,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import uk.aylett.packslip.InvalidReferenceException
 import uk.aylett.packslip.ProjectReference
+import uk.aylett.packslip.TrustChange
 import uk.aylett.packslip.store.ui.theme.PackslipStoreTheme
 
 @Composable
@@ -54,6 +55,8 @@ fun TrackedProjectsScreen(
   projects: List<TrackedProject>,
   onAdd: (ProjectReference) -> Unit,
   onRemove: (ProjectReference) -> Unit,
+  onCheck: (ProjectReference) -> Unit,
+  onInstall: (ProjectReference) -> Unit,
 ) {
   Scaffold { padding ->
     Column(
@@ -72,7 +75,12 @@ fun TrackedProjectsScreen(
       } else {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
           items(projects, key = { it.reference.toString() }) { project ->
-            TrackedProjectRow(project, onRemove = { onRemove(project.reference) })
+            TrackedProjectRow(
+              project,
+              onRemove = { onRemove(project.reference) },
+              onCheck = { onCheck(project.reference) },
+              onInstall = { onInstall(project.reference) },
+            )
           }
         }
       }
@@ -123,38 +131,82 @@ private fun AddProject(onAdd: (ProjectReference) -> Unit) {
 private fun TrackedProjectRow(
   project: TrackedProject,
   onRemove: () -> Unit,
+  onCheck: () -> Unit,
+  onInstall: () -> Unit,
 ) {
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    Column(modifier = Modifier.weight(1f)) {
-      Text(
-        project.reference.toString().removePrefix("packslip:"),
-        style = MaterialTheme.typography.titleMedium,
-      )
-      when (val status = project.status) {
-        ReleaseStatus.Unknown -> {}
-
-        ReleaseStatus.Checking -> {
-          Text(stringResource(R.string.checking))
-        }
-
-        is ReleaseStatus.Available -> {
-          Text(stringResource(R.string.available, status.version))
-          status.skippedRecommendation?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall)
-          }
-        }
-
-        is ReleaseStatus.Failed -> {
-          Text(status.reason, color = MaterialTheme.colorScheme.error)
-        }
-      }
+  Column(modifier = Modifier.fillMaxWidth()) {
+    Text(
+      project.reference.toString().removePrefix("packslip:"),
+      style = MaterialTheme.typography.titleMedium,
+    )
+    project.installed?.let {
+      Text(stringResource(R.string.installed_version, it.version.toString()))
     }
-    TextButton(onClick = onRemove) { Text(stringResource(R.string.remove)) }
+    Status(project.status)
+    Row {
+      when (val status = project.status) {
+        is ReleaseStatus.Available -> {
+          val label =
+            if (status.changes.isEmpty()) R.string.install else R.string.install_changed
+          TextButton(onClick = onInstall) { Text(stringResource(label)) }
+        }
+
+        is ReleaseStatus.Failed, ReleaseStatus.UpToDate, ReleaseStatus.Unknown -> {
+          TextButton(onClick = onCheck) { Text(stringResource(R.string.check)) }
+        }
+
+        ReleaseStatus.Checking, ReleaseStatus.Installing -> {}
+      }
+      TextButton(onClick = onRemove) { Text(stringResource(R.string.remove)) }
+    }
   }
 }
+
+@Composable
+private fun Status(status: ReleaseStatus) {
+  when (status) {
+    ReleaseStatus.Unknown -> {}
+
+    ReleaseStatus.Checking -> {
+      Text(stringResource(R.string.checking))
+    }
+
+    is ReleaseStatus.Available -> {
+      Text(
+        stringResource(
+          R.string.available,
+          status.release.statement.version
+            .toString(),
+        ),
+      )
+      status.skippedRecommendation?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+      status.changes.forEach {
+        Text(stringResource(it.explanation), color = MaterialTheme.colorScheme.error)
+      }
+    }
+
+    ReleaseStatus.Installing -> {
+      Text(stringResource(R.string.installing))
+    }
+
+    ReleaseStatus.UpToDate -> {
+      Text(stringResource(R.string.up_to_date))
+    }
+
+    is ReleaseStatus.Failed -> {
+      Text(status.reason, color = MaterialTheme.colorScheme.error)
+    }
+  }
+}
+
+private val TrustChange.explanation
+  get() =
+    when (this) {
+      TrustChange.SIGNER -> R.string.signer_changed
+      TrustChange.WORKFLOW_UNPINNED -> R.string.workflow_unpinned
+      TrustChange.REPACKAGED -> R.string.repackaged
+      TrustChange.PROVENANCE -> R.string.provenance_dropped
+    }
 
 @Preview
 @Composable
@@ -163,18 +215,20 @@ private fun TrackedProjectsScreenPreview() {
     TrackedProjectsScreen(
       projects =
         listOf(
+          TrackedProject(ProjectReference.parse("owner/repo"), status = ReleaseStatus.UpToDate),
           TrackedProject(
-            ProjectReference.parse("owner/repo"),
-            ReleaseStatus.Available("1.2.3", null),
+            ProjectReference.parse("owner/other@2"),
+            status = ReleaseStatus.Checking,
           ),
-          TrackedProject(ProjectReference.parse("owner/other@2"), ReleaseStatus.Checking),
           TrackedProject(
             ProjectReference.parse("example.com"),
-            ReleaseStatus.Failed("Only projects on GitHub can be found"),
+            status = ReleaseStatus.Failed("Only projects on GitHub can be found"),
           ),
         ),
       onAdd = {},
       onRemove = {},
+      onCheck = {},
+      onInstall = {},
     )
   }
 }

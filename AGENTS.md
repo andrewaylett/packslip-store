@@ -68,6 +68,10 @@ packslip 1.12.2 and mise 2026.12.16.
 - **The first install of an app always asks the user.** Later updates need not, if this app was the
   one that installed it and the update targets a recent enough SDK. That minimum rises with each
   Android release, so always be ready for `STATUS_PENDING_USER_ACTION`.
+- **The answer to an install can outlive our process.** Whatever we need to remember about the release
+  goes with the request, and comes back to `InstallReceiver`.
+- **An update must be of the same package** as the last install, or a project could swap in another
+  app. Nothing in a manifest says which package an APK is, so we learn it from the first install.
 - **Android pins the APK's signing certificate**, separately from Packslip's signer. An update has to
   satisfy both.
 - **Android orders by `versionCode`, Packslip by semver.** They can disagree, and Android wins.

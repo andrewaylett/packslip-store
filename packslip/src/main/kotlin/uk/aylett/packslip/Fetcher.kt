@@ -16,6 +16,7 @@
 package uk.aylett.packslip
 
 import java.io.ByteArrayOutputStream
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -24,26 +25,54 @@ import java.net.URI
 /** How we reach the network, so that tests need not. */
 public fun interface Fetcher {
   /**
-   * @return what is at [url], or null if there is nothing there
+   * @return what is at [url], for the caller to close, or null if there is nothing there
    * @throws IOException if we could not find out
    */
-  public fun fetch(url: String): ByteArray?
+  public fun open(url: String): InputStream?
+}
+
+// Only for metadata, which is never anything like this big.
+private const val MAX_BYTES = 32 * 1024 * 1024
+
+internal fun Fetcher.fetch(url: String): ByteArray? =
+  open(url)?.use { input ->
+    // InputStream.readNBytes would do, but Android 12 does not have it.
+    val content = ByteArrayOutputStream()
+    input.forEachChunk { buffer, count ->
+      content.write(buffer, 0, count)
+      if (content.size() > MAX_BYTES) throw IOException("$url is too big")
+    }
+    content.toByteArray()
+  }
+
+internal inline fun InputStream.forEachChunk(action: (ByteArray, Int) -> Unit) {
+  val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+  while (true) {
+    val count = read(buffer)
+    if (count < 0) return
+    action(buffer, count)
+  }
 }
 
 /** Uses the only HTTP client that a JVM and Android both have. */
 public class HttpFetcher : Fetcher {
-  override fun fetch(url: String): ByteArray? {
+  override fun open(url: String): InputStream? {
     if (!url.startsWith("https://")) throw IOException("$url is not secure")
     val connection = URI(url).toURL().openConnection() as HttpURLConnection
+    connection.connectTimeout = TIMEOUT_MS
+    connection.readTimeout = TIMEOUT_MS
+    // GitHub refuses requests that do not say what they are from.
+    connection.setRequestProperty("User-Agent", "packslip-store")
+    var isOpen = false
     try {
-      connection.connectTimeout = TIMEOUT_MS
-      connection.readTimeout = TIMEOUT_MS
-      // GitHub refuses requests that do not say what they are from.
-      connection.setRequestProperty("User-Agent", "packslip-store")
       return when (val status = connection.responseCode) {
         HttpURLConnection.HTTP_OK -> {
-          connection.inputStream.use { it.readAtMost(MAX_BYTES) }
-            ?: throw IOException("$url is too big")
+          object : FilterInputStream(connection.inputStream) {
+            override fun close() {
+              super.close()
+              connection.disconnect()
+            }
+          }.also { isOpen = true }
         }
 
         HttpURLConnection.HTTP_NOT_FOUND -> {
@@ -58,26 +87,11 @@ public class HttpFetcher : Fetcher {
         }
       }
     } finally {
-      connection.disconnect()
-    }
-  }
-
-  /** [InputStream.readNBytes] would do, but Android 12 does not have it. */
-  private fun InputStream.readAtMost(limit: Int): ByteArray? {
-    val content = ByteArrayOutputStream()
-    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-    while (true) {
-      val count = read(buffer)
-      if (count < 0) return content.toByteArray()
-      content.write(buffer, 0, count)
-      if (content.size() > limit) return null
+      if (!isOpen) connection.disconnect()
     }
   }
 
   private companion object {
     private const val TIMEOUT_MS = 30_000
-
-    // Metadata only: an APK should go straight to a file.
-    private const val MAX_BYTES = 32 * 1024 * 1024
   }
 }

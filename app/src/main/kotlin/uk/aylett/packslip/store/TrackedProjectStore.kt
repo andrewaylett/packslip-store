@@ -16,32 +16,72 @@
 package uk.aylett.packslip.store
 
 import android.util.AtomicFile
+import org.json.JSONArray
+import org.json.JSONObject
+import uk.aylett.packslip.AcceptedRelease
 import uk.aylett.packslip.ProjectReference
+import uk.aylett.packslip.Version
 import java.io.File
 import java.io.FileNotFoundException
 
-/** Remembers which projects the user asked for, as one reference on each line. */
+/** What we installed for a project. It may since have been uninstalled. */
+data class InstalledApp(
+  val packageName: String,
+  val version: Version,
+  /** What to compare the next release with. */
+  val accepted: AcceptedRelease,
+) {
+  fun toJson(): JSONObject =
+    JSONObject()
+      .put("package", packageName)
+      .put("version", version.toString())
+      .put("accepted", JSONObject(accepted.toJson()))
+
+  companion object {
+    fun fromJson(json: JSONObject) =
+      InstalledApp(
+        packageName = json.getString("package"),
+        version = checkNotNull(Version.parse(json.getString("version"))),
+        accepted = AcceptedRelease.fromJson(json.getJSONObject("accepted").toString()),
+      )
+  }
+}
+
+/** Remembers which projects the user asked for, and what we installed for them. */
 class TrackedProjectStore(
   file: File,
 ) {
   private val file = AtomicFile(file)
 
-  fun load(): List<ProjectReference> =
-    try {
-      file
-        .readFully()
-        .decodeToString()
-        .lines()
-        .filter(String::isNotEmpty)
-        .map(ProjectReference::parse)
-    } catch (_: FileNotFoundException) {
-      emptyList()
+  fun load(): List<TrackedProject> {
+    val content =
+      try {
+        file.readFully().decodeToString()
+      } catch (_: FileNotFoundException) {
+        return emptyList()
+      }
+    val projects = JSONArray(content)
+    return List(projects.length()) { index ->
+      val project = projects.getJSONObject(index)
+      TrackedProject(
+        reference = ProjectReference.parse(project.getString("reference")),
+        installed = project.optJSONObject("installed")?.let(InstalledApp::fromJson),
+      )
     }
+  }
 
-  fun save(references: List<ProjectReference>) {
+  fun save(projects: List<TrackedProject>) {
+    val json = JSONArray()
+    for (project in projects) {
+      json.put(
+        JSONObject()
+          .put("reference", project.reference.toString())
+          .put("installed", project.installed?.toJson()),
+      )
+    }
     val stream = file.startWrite()
     try {
-      stream.write(references.joinToString("") { "$it\n" }.toByteArray())
+      stream.write(json.toString().toByteArray())
       file.finishWrite(stream)
     } catch (e: Throwable) {
       file.failWrite(stream)

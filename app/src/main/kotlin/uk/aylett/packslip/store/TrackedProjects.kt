@@ -19,6 +19,7 @@ import android.os.Build
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,13 +28,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import uk.aylett.packslip.Artifact
+import uk.aylett.packslip.ProjectName
 import uk.aylett.packslip.ProjectReference
 import uk.aylett.packslip.ReleaseFinder
 import uk.aylett.packslip.Selection
+import uk.aylett.packslip.TrustChange
+import uk.aylett.packslip.VerifiedRelease
 import uk.aylett.packslip.selectApk
 
 data class TrackedProject(
   val reference: ProjectReference,
+  val installed: InstalledApp? = null,
   val status: ReleaseStatus = ReleaseStatus.Unknown,
 )
 
@@ -42,11 +48,18 @@ sealed interface ReleaseStatus {
 
   data object Checking : ReleaseStatus
 
-  /** A genuine release has an APK for this device. */
+  /** A genuine release, with an APK for this device, is newer than what we installed. */
   data class Available(
-    val version: String,
+    val release: VerifiedRelease,
+    val apk: Artifact,
     val skippedRecommendation: String?,
+    /** What the user has to approve before we may install it. */
+    val changes: Set<TrustChange>,
   ) : ReleaseStatus
+
+  data object Installing : ReleaseStatus
+
+  data object UpToDate : ReleaseStatus
 
   data class Failed(
     val reason: String,
@@ -59,11 +72,15 @@ sealed interface ReleaseStatus {
  * This belongs to the process and not to a screen, as installing and updating carry on without one.
  *
  * @param finder is only called when it is needed, as reading Sigstore's trusted root is slow
+ * @param installApk hands over an APK, after which [onInstalled] or [onNotInstalled] is called
+ * @param isPresent whether there is an app of this name on the device
  * @param scope has to use the main thread, which is what stops changes from overlapping
  */
 class TrackedProjects(
   private val store: TrackedProjectStore,
   private val scope: CoroutineScope,
+  private val installApk: (InstallRequest) -> Unit,
+  private val isPresent: (String) -> Boolean,
   finder: () -> ReleaseFinder,
 ) {
   private val finder by lazy(finder)
@@ -72,46 +89,88 @@ class TrackedProjects(
   val all: StateFlow<List<TrackedProject>> = state.asStateFlow()
 
   private val loading =
-    scope.launch {
-      state.value = withContext(Dispatchers.IO) { store.load() }.map { TrackedProject(it) }
-    }
+    scope.launch { state.value = withContext(Dispatchers.IO) { store.load() } }
 
   /** Asking for a project again replaces it, which is how to change the version. */
   fun add(reference: ProjectReference) {
     change { projects ->
-      projects.filterNot { it.reference.project.isSameAs(reference.project) } +
-        TrackedProject(reference)
+      val (same, others) = projects.partition { it.isFor(reference.project) }
+      others + TrackedProject(reference, same.firstOrNull()?.installed)
     }
-    scope.launch { check(reference) }
+    check(reference)
   }
 
+  /** Forgets whom we trusted to sign the project, but leaves its app alone. */
   fun remove(reference: ProjectReference) {
     change { projects -> projects.filterNot { it.reference == reference } }
   }
 
-  fun checkAll() {
+  fun check(reference: ProjectReference): Job =
     scope.launch {
       loading.join()
-      state.value.forEach { launch { check(it.reference) } }
+      val project = find(reference) ?: return@launch
+      if (project.status in BUSY) return@launch
+      setStatus(reference, ReleaseStatus.Checking)
+      setStatus(reference, withContext(Dispatchers.IO) { findRelease(project) })
     }
-  }
 
-  private fun change(transform: (List<TrackedProject>) -> List<TrackedProject>) {
+  fun checkAll(): Job =
+    scope.launch {
+      loading.join()
+      state.value.forEach { check(it.reference) }
+    }
+
+  /** The user must have seen what is available, as this approves any changes in it. */
+  fun install(reference: ProjectReference): Job =
+    scope.launch {
+      val project = find(reference) ?: return@launch
+      val available = project.status as? ReleaseStatus.Available ?: return@launch
+      setStatus(reference, ReleaseStatus.Installing)
+      val request =
+        InstallRequest(
+          reference.project,
+          available.release,
+          available.apk,
+          project.installed?.packageName,
+        )
+      try {
+        withContext(Dispatchers.IO) { installApk(request) }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        setStatus(reference, ReleaseStatus.Failed(e.message ?: e.toString()))
+      }
+    }
+
+  fun onInstalled(
+    name: ProjectName,
+    app: InstalledApp,
+  ): Job =
+    change { projects ->
+      projects.map {
+        if (it.isFor(name)) it.copy(installed = app, status = ReleaseStatus.UpToDate) else it
+      }
+    }
+
+  fun onNotInstalled(
+    name: ProjectName,
+    reason: String,
+  ): Job =
+    change { projects ->
+      projects.map { if (it.isFor(name)) it.copy(status = ReleaseStatus.Failed(reason)) else it }
+    }
+
+  private fun change(transform: (List<TrackedProject>) -> List<TrackedProject>): Job =
     scope.launch {
       loading.join()
       state.update(transform)
       // Whichever save goes last writes the latest state, so their order does not matter.
-      saving.withLock {
-        withContext(Dispatchers.IO) { store.save(state.value.map(TrackedProject::reference)) }
-      }
+      saving.withLock { withContext(Dispatchers.IO) { store.save(state.value) } }
     }
-  }
 
-  private suspend fun check(reference: ProjectReference) {
-    loading.join()
-    setStatus(reference, ReleaseStatus.Checking)
-    setStatus(reference, withContext(Dispatchers.IO) { findRelease(reference) })
-  }
+  private fun find(reference: ProjectReference) = state.value.find { it.reference == reference }
+
+  private fun TrackedProject.isFor(project: ProjectName) = reference.project.isSameAs(project)
 
   private fun setStatus(
     reference: ProjectReference,
@@ -122,19 +181,45 @@ class TrackedProjects(
     }
   }
 
-  private fun findRelease(reference: ProjectReference): ReleaseStatus =
+  private fun findRelease(project: TrackedProject): ReleaseStatus =
     try {
       val abis = Build.SUPPORTED_ABIS.toList()
-      val found = finder.find(reference) { it.artifacts.selectApk(abis) != Selection.NoMatch }
-      val statement = found.release.statement
-      if (statement.artifacts.selectApk(abis) is Selection.Selected) {
-        ReleaseStatus.Available(statement.version.toString(), found.skippedRecommendation)
-      } else {
-        ReleaseStatus.Failed("${statement.version} has more than one APK for this device")
+      val installed = project.installed
+      val found =
+        finder.find(project.reference, installed?.accepted) {
+          it.artifacts.selectApk(abis) != Selection.NoMatch
+        }
+      val version = found.release.statement.version
+      val selection =
+        found.release.statement.artifacts
+          .selectApk(abis)
+      when {
+        // This includes older versions, which a project may go back to recommending. Android would
+        // refuse to install one over a newer one.
+        installed != null && version <= installed.version && isPresent(installed.packageName) -> {
+          ReleaseStatus.UpToDate
+        }
+
+        selection is Selection.Selected -> {
+          ReleaseStatus.Available(
+            found.release,
+            selection.artifact,
+            found.skippedRecommendation,
+            installed?.accepted?.changesIn(found.release).orEmpty(),
+          )
+        }
+
+        else -> {
+          ReleaseStatus.Failed("$version has more than one APK for this device")
+        }
       }
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
       ReleaseStatus.Failed(e.message ?: e.toString())
     }
+
+  private companion object {
+    private val BUSY = setOf<ReleaseStatus>(ReleaseStatus.Checking, ReleaseStatus.Installing)
+  }
 }

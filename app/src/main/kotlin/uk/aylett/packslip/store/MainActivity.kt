@@ -36,6 +36,8 @@ class MainActivity : ComponentActivity() {
           projects,
           onAdd = trackedProjects::add,
           onRemove = trackedProjects::remove,
+          onCheck = trackedProjects::check,
+          onInstall = trackedProjects::install,
         )
       }
     }

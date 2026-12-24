@@ -32,14 +32,18 @@ class TrackedProjectStoreTest {
 
   @Test
   fun startsEmpty() {
-    assertEquals(emptyList<ProjectReference>(), store.load())
+    assertEquals(emptyList<TrackedProject>(), store.load())
   }
 
   @Test
   fun remembersWhatWasSavedLast() {
-    val references = listOf("owner/repo", "owner/tools/one@1.2").map(ProjectReference::parse)
-    store.save(references.reversed() + ProjectReference.parse("owner/other"))
-    store.save(references)
-    assertEquals(references, store.load())
+    val projects =
+      listOf(
+        TrackedProject(reference, installed("1.0.0")),
+        TrackedProject(ProjectReference.parse("owner/tools/one@1.2")),
+      )
+    store.save(projects.reversed() + TrackedProject(ProjectReference.parse("owner/other")))
+    store.save(projects)
+    assertEquals(projects, store.load())
   }
 }
