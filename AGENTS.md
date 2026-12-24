@@ -82,9 +82,13 @@ packslip 1.12.2 and mise 2026.12.16.
 
 ## Our own releases
 
+- **The signing key is only in the `release` environment**, and only one job of one workflow names
+  that. The build and its plugins never see it.
 - **What we release is minified**, and Sigstore's library finds much of itself by reflection. So the
   build also runs some of the device tests with `-PtestMinified`. That keeps a little more than a
   real release does, for the tests' own sake, but nothing of Sigstore's.
+- **Do not rename `release.yml`**, or move the job that signs the manifest out of it. Consumers,
+  ourselves included, remember which workflow signed, and ask the user when that changes.
 
 ## Decisions
 
