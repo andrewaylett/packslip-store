@@ -3,6 +3,8 @@
 -keep class org.bouncycastle.jcajce.provider.** { *; }
 -keep class org.bouncycastle.jce.provider.** { *; }
 -keep class * extends com.google.protobuf.GeneratedMessage { *; }
+-keep class * extends com.google.protobuf.GeneratedMessage$Builder { *; }
+-keep class * implements com.google.protobuf.ProtocolMessageEnum { *; }
 
 # Parts of its dependencies that do not exist on Android, or that :packslip leaves out because they
 # are only used for signing.
