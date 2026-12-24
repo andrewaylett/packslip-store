@@ -31,6 +31,13 @@ internal data class GitHubRelease(
 internal class GitHubReleases(
   private val fetcher: Fetcher,
 ) {
+  /**
+   * The repository's full name, as its owner spells it, or null if there is no such repository. If
+   * it has been renamed, this is the new name.
+   */
+  fun fullName(repository: GitHubRepository): String? =
+    fetchJson(repository.api)?.let { read { JsonFields(it).string("full_name") } }
+
   /** Every release, in no useful order, or null if there is no such repository. */
   fun all(repository: GitHubRepository): List<GitHubRelease>? {
     val releases = mutableListOf<GitHubRelease>()

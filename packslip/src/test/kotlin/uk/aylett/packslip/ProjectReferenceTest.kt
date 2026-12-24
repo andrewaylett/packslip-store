@@ -48,6 +48,19 @@ class ProjectReferenceTest {
   }
 
   @ParameterizedTest
+  @CsvSource(
+    "GitHub.com/jdx/hk, github.com/jdx/hk",
+    "packslip:GITHUB.COM/Jdx/HK@v2, github.com/Jdx/HK",
+    "Tool.Example.com/Tools, tool.example.com/Tools",
+  )
+  fun `ignores the case of a host, but of nothing else`(
+    text: String,
+    project: String,
+  ) {
+    assertEquals(project, ProjectReference.parse(text).project.value)
+  }
+
+  @ParameterizedTest
   @ValueSource(
     strings = [
       "",
@@ -55,7 +68,6 @@ class ProjectReferenceTest {
       "packslip:hk",
       "packslip:github.com/jdx",
       "packslip:https://github.com/jdx/hk",
-      "packslip:Example.com/tool",
       "packslip:tool..example.com",
       "packslip:-tool.example.com",
       "packslip:jdx/../hk",

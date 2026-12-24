@@ -39,6 +39,8 @@ sign for a project. Writing our own would be less code to ship, and more to get 
 
 - **GitHub answers 60 anonymous requests an hour**, for everything behind one address. So we ask only
   for the recommended release, and list the rest only if that will not do.
+- **We ask GitHub how a name is spelt only when it is added**, as that costs a request. A name that
+  differs by more than case has been renamed, so we leave it alone.
 - **A project with a supplementary release list is refused.** The list can withdraw releases, so
   ignoring one could install something that its author has disowned. Reading them is still to do.
 - **A release without an APK is passed over, but one that fails verification is an error.** Falling

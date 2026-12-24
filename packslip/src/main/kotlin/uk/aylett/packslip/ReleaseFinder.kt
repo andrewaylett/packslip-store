@@ -34,6 +34,19 @@ public class ReleaseFinder(
   private val gitHub = GitHubReleases(fetcher)
 
   /**
+   * Spells [project] as GitHub does, if only the case is different. A repository that has been
+   * renamed keeps the name that the user gave, as it takes more than a name to trust the new one.
+   *
+   * @throws DiscoveryException if GitHub's answer makes no sense
+   * @throws java.io.IOException if we could not find out
+   */
+  public fun correctCase(project: ProjectName): ProjectName {
+    val fullName = project.repository?.let(gitHub::fullName) ?: return project
+    val name = listOfNotNull("github.com", fullName, project.subpath).joinToString("/")
+    return ProjectName.of(name)?.takeIf(project::isSameAs) ?: project
+  }
+
+  /**
    * @param accepted the last release of the project that was accepted, if any
    * @param isUsable whether there is anything in a release that we could install. Releases without
    *   are passed over, unlike ones that fail verification, which are always an error.
