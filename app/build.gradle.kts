@@ -13,6 +13,23 @@ plugins {
   alias(libs.plugins.kotlin.compose)
 }
 
+// Set by the release workflow, as YYYY.MMDD.N: the Nth release of that day, counting from 1.
+// Everything else, including any build made by hand, is a development build.
+val releaseVersion = providers.gradleProperty("releaseVersion").orNull
+
+/**
+ * Android only installs an update whose code is no lower than the installed one's, so this is the
+ * version's digits as YYYYMMDDNN. That stays under Android's limit of 2,100,000,000 until 2100.
+ */
+fun versionCodeOf(version: String): Int {
+  val match =
+    requireNotNull(Regex("""(20\d\d)\.([1-9]\d{2,3})\.([1-9]\d?)""").matchEntire(version)) {
+      "releaseVersion must be YYYY.MMDD.N, with N from 1 to 99, but was '$version'"
+    }
+  val (year, monthAndDay, number) = match.destructured
+  return (year + monthAndDay.padStart(4, '0') + number.padStart(2, '0')).toInt()
+}
+
 // Runs the device tests against the release build, which R8 may have taken too much out of.
 val testMinified = providers.gradleProperty("testMinified").isPresent
 
@@ -25,8 +42,8 @@ android {
     // Android 12 is the first version that lets an installer update an app without asking.
     minSdk = 31
     targetSdk = 37
-    versionCode = 1
-    versionName = "0.1.0"
+    versionCode = releaseVersion?.let(::versionCodeOf) ?: 1
+    versionName = releaseVersion ?: "development"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
