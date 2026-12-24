@@ -29,12 +29,14 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import uk.aylett.packslip.ProjectReference
+import uk.aylett.packslip.TrustChange
 
 @RunWith(AndroidJUnit4::class)
 class TrackedProjectsScreenTest {
   @get:Rule val compose = createComposeRule()
 
   private val projects = mutableStateListOf<TrackedProject>()
+  private val installs = mutableListOf<ProjectReference>()
 
   @Before
   fun showScreen() {
@@ -43,6 +45,8 @@ class TrackedProjectsScreenTest {
         projects,
         onAdd = { projects += TrackedProject(it) },
         onRemove = { reference -> projects.removeAll { it.reference == reference } },
+        onCheck = {},
+        onInstall = { installs += it },
       )
     }
   }
@@ -70,5 +74,19 @@ class TrackedProjectsScreenTest {
     add("nonsense")
     compose.onNodeWithText("is not a project", substring = true).assertIsDisplayed()
     assertEquals(emptyList<TrackedProject>(), projects.toList())
+  }
+
+  @Test
+  fun explainsWhatChangedBeforeInstalling() {
+    projects +=
+      TrackedProject(
+        reference,
+        installed("1.0.0"),
+        ReleaseStatus.Available(release("1.1.0"), apk, null, setOf(TrustChange.SIGNER)),
+      )
+    compose.onNodeWithText("Version 1.1.0 is available").assertIsDisplayed()
+    compose.onNodeWithText("not signed by the same workflow", substring = true).assertIsDisplayed()
+    compose.onNodeWithText("Trust and install").performClick()
+    assertEquals(listOf(reference), installs)
   }
 }

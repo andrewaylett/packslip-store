@@ -1,0 +1,77 @@
+/*
+ * Copyright 2026 Andrew Aylett
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package uk.aylett.packslip.store
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import androidx.core.content.IntentCompat
+import uk.aylett.packslip.AcceptedRelease
+import uk.aylett.packslip.ProjectName
+import uk.aylett.packslip.Version
+
+/** Hears from Android about what [ApkInstaller] gave it. */
+class InstallReceiver : BroadcastReceiver() {
+  override fun onReceive(
+    context: Context,
+    intent: Intent,
+  ) {
+    val projects = (context.applicationContext as PackslipStoreApplication).trackedProjects
+    val project = ProjectName.parse(checkNotNull(intent.getStringExtra(EXTRA_PROJECT)))
+    val change =
+      when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+        PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+          val question =
+            IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
+          context.startActivity(checkNotNull(question).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+          return
+        }
+
+        PackageInstaller.STATUS_SUCCESS -> {
+          projects.onInstalled(
+            project,
+            InstalledApp(
+              checkNotNull(intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME)),
+              checkNotNull(Version.parse(checkNotNull(intent.getStringExtra(EXTRA_VERSION)))),
+              AcceptedRelease.fromJson(checkNotNull(intent.getStringExtra(EXTRA_ACCEPTED))),
+            ),
+          )
+        }
+
+        PackageInstaller.STATUS_FAILURE_ABORTED -> {
+          projects.onNotInstalled(project, context.getString(R.string.install_cancelled))
+        }
+
+        else -> {
+          projects.onNotInstalled(
+            project,
+            intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+              ?: context.getString(R.string.install_failed),
+          )
+        }
+      }
+    // Android may stop this process as soon as we return, which could be before it is saved.
+    val result = goAsync()
+    change.invokeOnCompletion { result.finish() }
+  }
+
+  companion object {
+    const val EXTRA_PROJECT = "uk.aylett.packslip.store.PROJECT"
+    const val EXTRA_VERSION = "uk.aylett.packslip.store.VERSION"
+    const val EXTRA_ACCEPTED = "uk.aylett.packslip.store.ACCEPTED"
+  }
+}

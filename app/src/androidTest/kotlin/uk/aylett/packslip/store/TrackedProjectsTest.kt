@@ -43,9 +43,12 @@ class TrackedProjectsTest {
       val job = Job()
       val projects =
         TrackedProjects(
-          TrackedProjectStore(File(folder.root, "projects")),
-          CoroutineScope(job + Dispatchers.Main),
-        ) { ReleaseFinder({ throw IOException("offline") }, BundleVerifier.create()) }
+          store = TrackedProjectStore(File(folder.root, "projects")),
+          scope = CoroutineScope(job + Dispatchers.Main),
+          installApk = {},
+          isPresent = { true },
+          finder = { ReleaseFinder({ throw IOException("offline") }, BundleVerifier.create()) },
+        )
       withTimeout(30_000) { block(projects) }
       // Everything has to be saved before the next process starts.
       job.complete()
@@ -61,16 +64,39 @@ class TrackedProjectsTest {
     val new = ProjectReference.parse("Owner/Repo@2")
     withProjects {
       it.add(old)
-      it.waitFor(TrackedProject(old, ReleaseStatus.Failed("offline")))
+      it.waitFor(TrackedProject(old, status = OFFLINE))
       it.add(new)
-      it.waitFor(TrackedProject(new, ReleaseStatus.Failed("offline")))
+      it.waitFor(TrackedProject(new, status = OFFLINE))
     }
     withProjects {
       it.waitFor(TrackedProject(new))
       it.checkAll()
-      it.waitFor(TrackedProject(new, ReleaseStatus.Failed("offline")))
+      it.waitFor(TrackedProject(new, status = OFFLINE))
       it.remove(new)
       it.waitFor()
     }
+  }
+
+  @Test
+  fun remembersWhatWasInstalled() {
+    withProjects {
+      it.add(reference)
+      it.waitFor(TrackedProject(reference, status = OFFLINE))
+      it.onInstalled(reference.project, installed("1.0.0"))
+      it.waitFor(TrackedProject(reference, installed("1.0.0"), ReleaseStatus.UpToDate))
+      it.onNotInstalled(reference.project, "no room")
+      it.waitFor(TrackedProject(reference, installed("1.0.0"), ReleaseStatus.Failed("no room")))
+    }
+    withProjects {
+      it.waitFor(TrackedProject(reference, installed("1.0.0")))
+      // Asking for another version is not a reason to forget whom to trust.
+      val pinned = ProjectReference.parse("owner/repo@1")
+      it.add(pinned)
+      it.waitFor(TrackedProject(pinned, installed("1.0.0"), OFFLINE))
+    }
+  }
+
+  private companion object {
+    private val OFFLINE = ReleaseStatus.Failed("offline")
   }
 }

@@ -16,6 +16,7 @@
 package uk.aylett.packslip.store
 
 import android.app.Application
+import android.content.pm.PackageManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -33,12 +34,25 @@ class PackslipStoreApplication : Application() {
   override fun onCreate() {
     super.onCreate()
     replaceBouncyCastle()
+    val fetcher = HttpFetcher()
     trackedProjects =
       TrackedProjects(
-        TrackedProjectStore(File(filesDir, "tracked-projects")),
-        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-      ) { ReleaseFinder(HttpFetcher(), BundleVerifier.create()) }
+        store = TrackedProjectStore(File(filesDir, "tracked-projects")),
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        installApk = ApkInstaller(this, fetcher)::install,
+        isPresent = ::isPresent,
+        finder = { ReleaseFinder(fetcher, BundleVerifier.create()) },
+      )
   }
+
+  /** Android lets us see the apps that we installed, without permission to see the others. */
+  private fun isPresent(packageName: String) =
+    try {
+      packageManager.getPackageInfo(packageName, 0)
+      true
+    } catch (_: PackageManager.NameNotFoundException) {
+      false
+    }
 
   /**
    * Android has a Bouncy Castle of its own with most of the algorithms taken out. Sigstore asks for
