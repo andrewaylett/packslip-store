@@ -18,4 +18,10 @@
 <resources>
   <string name="app_name">Packslip Store</string>
   <string name="nothing_tracked">No apps are being tracked yet.</string>
+  <string name="project">Project</string>
+  <string name="project_example">For example, packslip:owner/repo</string>
+  <string name="add">Add</string>
+  <string name="remove">Remove</string>
+  <string name="checking">Checking…</string>
+  <string name="available">Version %1$s is available</string>
 </resources>

@@ -48,6 +48,15 @@ public value class ProjectName private constructor(
           .ifEmpty { null }
       }
 
+  /** Not equality, as GitHub ignores the case of a repository's name. */
+  public fun isSameAs(other: ProjectName): Boolean {
+    val ours = repository ?: return this == other
+    val theirs = other.repository ?: return false
+    return ours.owner.equals(theirs.owner, ignoreCase = true) &&
+      ours.name.equals(theirs.name, ignoreCase = true) &&
+      subpath == other.subpath
+  }
+
   override fun toString(): String = value
 
   public companion object {

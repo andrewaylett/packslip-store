@@ -1,0 +1,74 @@
+/*
+ * Copyright 2026 Andrew Aylett
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package uk.aylett.packslip.store
+
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import uk.aylett.packslip.ProjectReference
+
+@RunWith(AndroidJUnit4::class)
+class TrackedProjectsScreenTest {
+  @get:Rule val compose = createComposeRule()
+
+  private val projects = mutableStateListOf<TrackedProject>()
+
+  @Before
+  fun showScreen() {
+    compose.setContent {
+      TrackedProjectsScreen(
+        projects,
+        onAdd = { projects += TrackedProject(it) },
+        onRemove = { reference -> projects.removeAll { it.reference == reference } },
+      )
+    }
+  }
+
+  private fun add(text: String) {
+    compose.onNode(hasSetTextAction()).performTextInput(text)
+    compose.onNodeWithText("Add").performClick()
+  }
+
+  @Test
+  fun addsAndRemovesAProject() {
+    add("packslip:owner/repo@1.2")
+    assertEquals(
+      listOf(ProjectReference.parse("owner/repo@1.2")),
+      projects.map(TrackedProject::reference),
+    )
+    compose.onNodeWithText("github.com/owner/repo@1.2").assertIsDisplayed()
+
+    compose.onNodeWithText("Remove").performClick()
+    compose.onNodeWithText("No apps are being tracked yet.").assertIsDisplayed()
+  }
+
+  @Test
+  fun explainsWhatIsWrongWithAReference() {
+    add("nonsense")
+    compose.onNodeWithText("is not a project", substring = true).assertIsDisplayed()
+    assertEquals(emptyList<TrackedProject>(), projects.toList())
+  }
+}

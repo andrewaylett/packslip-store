@@ -1,0 +1,180 @@
+/*
+ * Copyright 2026 Andrew Aylett
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package uk.aylett.packslip.store
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import uk.aylett.packslip.InvalidReferenceException
+import uk.aylett.packslip.ProjectReference
+import uk.aylett.packslip.store.ui.theme.PackslipStoreTheme
+
+@Composable
+fun TrackedProjectsScreen(
+  projects: List<TrackedProject>,
+  onAdd: (ProjectReference) -> Unit,
+  onRemove: (ProjectReference) -> Unit,
+) {
+  Scaffold { padding ->
+    Column(
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .padding(padding)
+          .consumeWindowInsets(padding)
+          .imePadding()
+          .padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      AddProject(onAdd)
+      if (projects.isEmpty()) {
+        Text(stringResource(R.string.nothing_tracked))
+      } else {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+          items(projects, key = { it.reference.toString() }) { project ->
+            TrackedProjectRow(project, onRemove = { onRemove(project.reference) })
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun AddProject(onAdd: (ProjectReference) -> Unit) {
+  var text by rememberSaveable { mutableStateOf("") }
+  var error by rememberSaveable { mutableStateOf<String?>(null) }
+
+  fun submit() {
+    try {
+      onAdd(ProjectReference.parse(text))
+      text = ""
+    } catch (e: InvalidReferenceException) {
+      error = e.message
+    }
+  }
+
+  Row(
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    OutlinedTextField(
+      value = text,
+      onValueChange = {
+        text = it
+        error = null
+      },
+      modifier = Modifier.weight(1f),
+      label = { Text(stringResource(R.string.project)) },
+      supportingText = { Text(error ?: stringResource(R.string.project_example)) },
+      isError = error != null,
+      singleLine = true,
+      keyboardOptions =
+        KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+      keyboardActions = KeyboardActions(onDone = { submit() }),
+    )
+    Button(onClick = ::submit, enabled = text.isNotBlank()) {
+      Text(stringResource(R.string.add))
+    }
+  }
+}
+
+@Composable
+private fun TrackedProjectRow(
+  project: TrackedProject,
+  onRemove: () -> Unit,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Column(modifier = Modifier.weight(1f)) {
+      Text(
+        project.reference.toString().removePrefix("packslip:"),
+        style = MaterialTheme.typography.titleMedium,
+      )
+      when (val status = project.status) {
+        ReleaseStatus.Unknown -> {}
+
+        ReleaseStatus.Checking -> {
+          Text(stringResource(R.string.checking))
+        }
+
+        is ReleaseStatus.Available -> {
+          Text(stringResource(R.string.available, status.version))
+          status.skippedRecommendation?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall)
+          }
+        }
+
+        is ReleaseStatus.Failed -> {
+          Text(status.reason, color = MaterialTheme.colorScheme.error)
+        }
+      }
+    }
+    TextButton(onClick = onRemove) { Text(stringResource(R.string.remove)) }
+  }
+}
+
+@Preview
+@Composable
+private fun TrackedProjectsScreenPreview() {
+  PackslipStoreTheme {
+    TrackedProjectsScreen(
+      projects =
+        listOf(
+          TrackedProject(
+            ProjectReference.parse("owner/repo"),
+            ReleaseStatus.Available("1.2.3", null),
+          ),
+          TrackedProject(ProjectReference.parse("owner/other@2"), ReleaseStatus.Checking),
+          TrackedProject(
+            ProjectReference.parse("example.com"),
+            ReleaseStatus.Failed("Only projects on GitHub can be found"),
+          ),
+        ),
+      onAdd = {},
+      onRemove = {},
+    )
+  }
+}

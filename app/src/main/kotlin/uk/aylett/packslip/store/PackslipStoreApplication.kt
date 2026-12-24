@@ -16,13 +16,28 @@
 package uk.aylett.packslip.store
 
 import android.app.Application
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import org.bouncycastle.jce.provider.BouncyCastleProvider
+import uk.aylett.packslip.BundleVerifier
+import uk.aylett.packslip.HttpFetcher
+import uk.aylett.packslip.ReleaseFinder
+import java.io.File
 import java.security.Security
 
 class PackslipStoreApplication : Application() {
+  lateinit var trackedProjects: TrackedProjects
+    private set
+
   override fun onCreate() {
     super.onCreate()
     replaceBouncyCastle()
+    trackedProjects =
+      TrackedProjects(
+        TrackedProjectStore(File(filesDir, "tracked-projects")),
+        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+      ) { ReleaseFinder(HttpFetcher(), BundleVerifier.create()) }
   }
 
   /**

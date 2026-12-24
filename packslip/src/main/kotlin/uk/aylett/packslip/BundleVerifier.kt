@@ -77,7 +77,9 @@ public class BundleVerifier private constructor(
     val certificate = parsed.certPath.certificates.first() as X509Certificate
     checkSigner(certificate, statement.identity)
     checkRepository(certificate, repository)
-    checkProject(statement.project, project)
+    if (!statement.project.isSameAs(project)) {
+      refuse("The release is of ${statement.project}, not of $project")
+    }
     return VerifiedRelease(statement, certificate.text(REPOSITORY_ID))
   }
 
@@ -145,18 +147,6 @@ public class BundleVerifier private constructor(
           .all { (it[1] as? String).orEmpty().startsWith("$url/", ignoreCase = true) }
       }
     if (!matches) refuse("The release was signed by ${source ?: "another repository"}, not by $url")
-  }
-
-  /** Not equality, as GitHub ignores the case of a repository's name. */
-  private fun checkProject(
-    actual: ProjectName,
-    expected: ProjectName,
-  ) {
-    val isSame =
-      actual.subpath == expected.subpath &&
-        actual.repository?.owner.equals(expected.repository?.owner, ignoreCase = true) &&
-        actual.repository?.name.equals(expected.repository?.name, ignoreCase = true)
-    if (!isSame) refuse("The release is of $actual, not of $expected")
   }
 
   /** The text of one of Fulcio's extensions, or null if the certificate has nothing to say. */
