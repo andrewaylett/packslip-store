@@ -1,0 +1,179 @@
+/*
+ * Copyright 2026 Andrew Aylett
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package uk.aylett.packslip
+
+import dev.sigstore.KeylessVerificationException
+import dev.sigstore.KeylessVerifier
+import dev.sigstore.TrustedRootProvider
+import dev.sigstore.VerificationOptions
+import dev.sigstore.bundle.Bundle
+import dev.sigstore.bundle.BundleParseException
+import dev.sigstore.trustroot.SigstoreTrustedRoot
+import org.bouncycastle.asn1.ASN1OctetString
+import org.bouncycastle.asn1.ASN1UTF8String
+import java.io.StringReader
+import java.security.cert.X509Certificate
+
+/** A release that its project really did sign. */
+public data class VerifiedRelease(
+  val statement: ReleaseStatement,
+  /**
+   * GitHub's ID for the repository. Unlike the name, it stays the same if the repository is renamed
+   * and is never given to another one, so it is what to remember. Old certificates do not have it.
+   */
+  val repositoryId: String?,
+)
+
+/**
+ * Checks that a release's bundle was signed by the project that it claims to be from.
+ *
+ * Only projects on GitHub can be verified so far, as only they tell us who should have signed.
+ *
+ * See <https://packslip.dev/release/v1/#rule-2-verify-the-bundle-and-downloaded-files>.
+ */
+public class BundleVerifier private constructor(
+  trustedRoot: SigstoreTrustedRoot,
+) {
+  private val verifier =
+    KeylessVerifier.builder().trustedRootProvider(TrustedRootProvider { trustedRoot }).build()
+
+  /**
+   * This says nothing about any files that the release lists: compare them with the statement's
+   * digests before using them.
+   *
+   * @param project the project that the user asked for, never one that came from the bundle
+   * @throws VerificationException if [bundle] is not a release of [project], signed by it
+   */
+  public fun verify(
+    bundle: String,
+    project: ProjectName,
+  ): VerifiedRelease {
+    val repository =
+      project.repository ?: refuse("Only projects on GitHub can be verified, and $project is not")
+    val parsed =
+      try {
+        Bundle.from(StringReader(bundle))
+      } catch (e: BundleParseException) {
+        throw VerificationException("This is not a Sigstore bundle", e)
+      }
+    val envelope =
+      parsed.dsseEnvelope.orElse(null) ?: refuse("The bundle does not contain a statement")
+    // Sigstore wants the digest of a file that the statement covers, so we have to read the
+    // statement before we can trust it. Nothing else may happen to it until it is verified.
+    val statement =
+      try {
+        ReleaseStatement.parse(envelope.payload.decodeToString(throwOnInvalidSequence = true))
+      } catch (e: InvalidStatementException) {
+        throw VerificationException("The release's statement is not valid: ${e.message}", e)
+      } catch (e: CharacterCodingException) {
+        throw VerificationException("The release's statement is not text", e)
+      }
+    try {
+      val digest =
+        statement.digests.values
+          .first()
+          .hexToByteArray()
+      verifier.verify(digest, parsed, VerificationOptions.empty())
+    } catch (e: KeylessVerificationException) {
+      throw VerificationException("The signature is not valid: ${e.message}", e)
+    }
+
+    val certificate = parsed.certPath.certificates.first() as X509Certificate
+    checkSigner(certificate, statement.identity)
+    checkRepository(certificate, repository)
+    checkProject(statement.project, project)
+    return VerifiedRelease(statement, certificate.text(REPOSITORY_ID))
+  }
+
+  /** The statement has to be honest about who signed it. */
+  private fun checkSigner(
+    certificate: X509Certificate,
+    claimed: SignerIdentity,
+  ) {
+    val names = certificate.subjectAlternativeNames.orEmpty().map { it[1] }
+    if (
+      claimed.scheme != SignerIdentity.Scheme.KEYLESS ||
+      names != listOf(claimed.keyId) ||
+      certificate.text(ISSUER) != claimed.issuer
+    ) {
+      refuse("The statement says that ${claimed.keyId} signed it, but it was $names")
+    }
+  }
+
+  private fun checkRepository(
+    certificate: X509Certificate,
+    expected: GitHubRepository,
+  ) {
+    val issuer = certificate.text(ISSUER)
+    if (issuer != GITHUB_ISSUER) refuse("The signer was vouched for by $issuer, not by GitHub")
+    val url = "https://github.com/${expected.owner}/${expected.name}"
+    // The workflow that signed may be shared from another repository, so what counts is the
+    // repository that ran it. Certificates from before that was recorded only have the workflow.
+    val source = certificate.text(REPOSITORY_URL)
+    val matches =
+      if (source != null) {
+        source.equals(url, ignoreCase = true)
+      } else {
+        certificate.subjectAlternativeNames
+          .orEmpty()
+          .all { (it[1] as? String).orEmpty().startsWith("$url/", ignoreCase = true) }
+      }
+    if (!matches) refuse("The release was signed by ${source ?: "another repository"}, not by $url")
+  }
+
+  /** Not equality, as GitHub ignores the case of a repository's name. */
+  private fun checkProject(
+    actual: ProjectName,
+    expected: ProjectName,
+  ) {
+    val isSame =
+      actual.subpath == expected.subpath &&
+        actual.repository?.owner.equals(expected.repository?.owner, ignoreCase = true) &&
+        actual.repository?.name.equals(expected.repository?.name, ignoreCase = true)
+    if (!isSame) refuse("The release is of $actual, not of $expected")
+  }
+
+  /** The text of one of Fulcio's extensions, or null if the certificate has nothing to say. */
+  private fun X509Certificate.text(oid: String): String? =
+    getExtensionValue(oid)?.let {
+      try {
+        ASN1UTF8String.getInstance(ASN1OctetString.getInstance(it).octets).string.ifEmpty { null }
+      } catch (e: IllegalArgumentException) {
+        throw VerificationException("The signer's certificate is malformed", e)
+      }
+    }
+
+  private fun refuse(message: String): Nothing = throw VerificationException(message)
+
+  public companion object {
+    private const val GITHUB_ISSUER = "https://token.actions.githubusercontent.com"
+
+    // https://github.com/sigstore/fulcio/blob/main/docs/oid-info.md
+    private const val ISSUER = "1.3.6.1.4.1.57264.1.8"
+    private const val REPOSITORY_URL = "1.3.6.1.4.1.57264.1.12"
+    private const val REPOSITORY_ID = "1.3.6.1.4.1.57264.1.15"
+
+    /** Trusts Sigstore's public instance, as it was when this was built. */
+    public fun create(): BundleVerifier =
+      checkNotNull(BundleVerifier::class.java.getResourceAsStream("trusted_root.json"))
+        .use { BundleVerifier(SigstoreTrustedRoot.from(it)) }
+  }
+}
+
+public class VerificationException(
+  message: String,
+  cause: Throwable? = null,
+) : Exception(message, cause)

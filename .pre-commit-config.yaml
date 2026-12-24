@@ -1,5 +1,9 @@
-# Copied from Packslip, and easier to compare if left alone.
-exclude: ^packslip/src/test/resources/conformance/
+# Copied from elsewhere, and easier to compare if left alone.
+exclude: |
+  (?x)^packslip/src/(
+    main/resources/uk/aylett/packslip/trusted_root\.json|
+    test/resources/(bundles|conformance)/.*
+  )$
 
 repos:
 - repo: https://github.com/andrewaylett/pre-commit-hooks
