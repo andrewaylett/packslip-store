@@ -84,6 +84,16 @@ packslip 1.12.2 and mise 2026.12.16.
 - **Android recolours apps that say they are light**, if the user has expanded the dark theme. So
   the XML theme has a dark version, even though Compose draws nearly everything.
 
+## Accessibility
+
+- **`AccessibilityTest` looks at the rendered screen**, in light and dark, as Android Lint cannot
+  measure the contrast of what Compose draws. It needs Android 14, so only the job with a recent
+  Android runs it.
+- **The Add button is never disabled**, as Material's disabled buttons are too faint to read. Pressing
+  it with nothing to add explains what it wants.
+- **Contrast does not show that Android has changed our colours**, or not reliably. `ThemeTest`
+  covers that.
+
 ## Our own releases
 
 - **The signing key is only in the `release` environment**, and only one job of one workflow names

@@ -101,6 +101,12 @@ configurations.configureEach {
   resolutionStrategy.failOnNonReproducibleResolution()
 }
 
+// Sigstore's library needs the full version of Protobuf, which has everything that is in this one.
+configurations.androidTestImplementation {
+  exclude(group = "com.google.protobuf", module = "protobuf-lite")
+  exclude(group = "com.google.protobuf", module = "protobuf-javalite")
+}
+
 dependencies {
   implementation(project(":packslip"))
 
@@ -118,8 +124,11 @@ dependencies {
 
   androidTestImplementation(platform(libs.compose.bom))
   androidTestImplementation(libs.compose.ui.test.junit4)
+  androidTestImplementation(libs.compose.ui.test.junit4.accessibility)
   androidTestImplementation(libs.androidx.test.junit)
   androidTestImplementation(libs.androidx.test.runner)
+  // Compose asks for an older one, which does not work on Android 17.
+  androidTestImplementation(libs.androidx.test.espresso.core)
 }
 
 extensions.configure<SonarExtension> {

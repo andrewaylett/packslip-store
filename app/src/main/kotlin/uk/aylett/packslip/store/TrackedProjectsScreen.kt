@@ -15,6 +15,7 @@
  */
 package uk.aylett.packslip.store
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -128,7 +131,7 @@ private fun AddProject(onAdd: (ProjectReference) -> Unit) {
         ),
       keyboardActions = KeyboardActions(onDone = { submit() }),
     )
-    Button(onClick = ::submit, enabled = text.isNotBlank()) {
+    Button(onClick = ::submit) {
       Text(stringResource(R.string.add))
     }
   }
@@ -141,11 +144,9 @@ private fun TrackedProjectRow(
   onCheck: () -> Unit,
   onInstall: () -> Unit,
 ) {
+  val name = project.reference.toString().removePrefix("packslip:")
   Column(modifier = Modifier.fillMaxWidth()) {
-    Text(
-      project.reference.toString().removePrefix("packslip:"),
-      style = MaterialTheme.typography.titleMedium,
-    )
+    Text(name, style = MaterialTheme.typography.titleMedium)
     project.installed?.let {
       Text(stringResource(R.string.installed_version, it.version.toString()))
     }
@@ -155,18 +156,30 @@ private fun TrackedProjectRow(
         is ReleaseStatus.Available -> {
           val label =
             if (status.changes.isEmpty()) R.string.install else R.string.install_changed
-          TextButton(onClick = onInstall) { Text(stringResource(label)) }
+          ProjectButton(label, name, onInstall)
         }
 
         is ReleaseStatus.Failed, ReleaseStatus.UpToDate, ReleaseStatus.Unknown -> {
-          TextButton(onClick = onCheck) { Text(stringResource(R.string.check)) }
+          ProjectButton(R.string.check, name, onCheck)
         }
 
         ReleaseStatus.Checking, is ReleaseStatus.Installing -> {}
       }
-      TextButton(onClick = onRemove) { Text(stringResource(R.string.remove)) }
+      ProjectButton(R.string.remove, name, onRemove)
     }
   }
+}
+
+/** Every project has the same buttons, so a screen reader has to say which one this is for. */
+@Composable
+private fun ProjectButton(
+  @StringRes label: Int,
+  project: String,
+  onClick: () -> Unit,
+) {
+  val text = stringResource(label)
+  val description = stringResource(R.string.button_for_project, text, project)
+  TextButton(onClick, Modifier.semantics { contentDescription = description }) { Text(text) }
 }
 
 @Composable
