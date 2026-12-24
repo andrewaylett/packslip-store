@@ -16,6 +16,7 @@
 package uk.aylett.packslip.store
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -28,12 +29,19 @@ import uk.aylett.packslip.VerificationException
 class ApkInstallerTest {
   private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
 
+  private fun sessions() =
+    context.packageManager.packageInstaller.mySessions
+      .map { it.sessionId }
+
   @Test
   fun abandonsADownloadThatIsNotWhatWasSigned() {
     val installer = ApkInstaller(context) { "hullo".byteInputStream() }
     assertThrows(VerificationException::class.java) {
       installer.install(InstallRequest(reference.project, release("1.0.0"), apk, null))
     }
-    assertEquals(0, context.packageManager.packageInstaller.mySessions.size)
+    // Android takes a moment to forget a session, even once it has agreed to abandon it.
+    val deadline = SystemClock.uptimeMillis() + 10_000
+    while (sessions().isNotEmpty() && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
+    assertEquals(emptyList<Int>(), sessions())
   }
 }
