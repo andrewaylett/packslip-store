@@ -16,6 +16,7 @@
 package uk.aylett.packslip.store
 
 import android.app.Application
+import android.content.Intent
 import android.content.pm.PackageManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,19 +31,32 @@ import java.security.Security
 class PackslipStoreApplication : Application() {
   lateinit var trackedProjects: TrackedProjects
     private set
+  lateinit var notifications: Notifications
+    private set
 
   override fun onCreate() {
     super.onCreate()
     replaceBouncyCastle()
+    notifications = Notifications(this)
     val fetcher = HttpFetcher()
+    // Reading Sigstore's trusted root is slow, so wait until we need it.
+    val finder by lazy { ReleaseFinder(fetcher, BundleVerifier.create()) }
     trackedProjects =
       TrackedProjects(
         store = TrackedProjectStore(File(filesDir, "tracked-projects")),
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         installApk = ApkInstaller(this, fetcher)::install,
         isPresent = ::isPresent,
-        finder = { ReleaseFinder(fetcher, BundleVerifier.create()) },
+        onApprovalNeeded = { notifications.askAbout(it, Intent(this, MainActivity::class.java)) },
+        findRelease = {
+          reference,
+          accepted,
+          isUsable,
+          ->
+          finder.find(reference, accepted, isUsable)
+        },
       )
+    UpdateJob.schedule(this)
   }
 
   /** Android lets us see the apps that we installed, without permission to see the others. */

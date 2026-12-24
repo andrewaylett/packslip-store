@@ -155,7 +155,7 @@ private fun TrackedProjectRow(
           TextButton(onClick = onCheck) { Text(stringResource(R.string.check)) }
         }
 
-        ReleaseStatus.Checking, ReleaseStatus.Installing -> {}
+        ReleaseStatus.Checking, is ReleaseStatus.Installing -> {}
       }
       TextButton(onClick = onRemove) { Text(stringResource(R.string.remove)) }
     }
@@ -185,7 +185,7 @@ private fun Status(status: ReleaseStatus) {
       }
     }
 
-    ReleaseStatus.Installing -> {
+    is ReleaseStatus.Installing -> {
       Text(stringResource(R.string.installing))
     }
 
