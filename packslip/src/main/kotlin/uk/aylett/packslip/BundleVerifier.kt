@@ -174,10 +174,15 @@ public class BundleVerifier private constructor(
     private const val REPOSITORY_URL = "1.3.6.1.4.1.57264.1.12"
     private const val REPOSITORY_ID = "1.3.6.1.4.1.57264.1.15"
 
+    // Not relative to this class, as R8 moves the class to another package but leaves the file.
+    private const val TRUSTED_ROOT = "/uk/aylett/packslip/trusted_root.json"
+
     /** Trusts Sigstore's public instance, as it was when this was built. */
-    public fun create(): BundleVerifier =
-      checkNotNull(BundleVerifier::class.java.getResourceAsStream("trusted_root.json"))
-        .use { BundleVerifier(SigstoreTrustedRoot.from(it)) }
+    public fun create(): BundleVerifier {
+      val root = BundleVerifier::class.java.getResourceAsStream(TRUSTED_ROOT)
+      checkNotNull(root) { "This app was built without Sigstore's keys, so cannot verify anything" }
+      return root.use { BundleVerifier(SigstoreTrustedRoot.from(it)) }
+    }
   }
 }
 

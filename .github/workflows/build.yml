@@ -60,7 +60,7 @@ jobs:
         sudo udevadm trigger --name-match=kvm
 
     # Only the tests of what R8 is likely to break. The others need more of Compose than we ship.
-    # Then open the app without the test runner, which was able to start an app that crashed for users.
+    # Then use the app without the test runner, as those tests have to keep R8 away from our own code.
     # This is a recent Android, as new versions forbid things that old ones allowed.
     - name: Test
       uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
@@ -70,7 +70,7 @@ jobs:
         arch: x86_64
         script: |
           ./gradlew :app:connectedReleaseAndroidTest -PtestMinified -Pandroid.testInstrumentationRunnerArguments.class=uk.aylett.packslip.store.BundleVerifierOnDeviceTest,uk.aylett.packslip.store.MainActivityTest
-          .github/open-release.sh
+          .github/use-release.sh
 
     - name: Show failures
       if: failure()
