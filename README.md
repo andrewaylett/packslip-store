@@ -46,6 +46,8 @@ Requirements:
 `./gradlew build` runs the full check, including formatting, lint and tests.
 `./gradlew spotlessApply` fixes the formatting. `./gradlew :packslip:test` needs no Android SDK or
 device, as it is plain JVM code. `./gradlew :app:connectedCheck` runs the tests that need a device.
+Add `-PtestMinified` to run them against the release build, though the ones that use Compose directly
+do not work there.
 
 ## Conventions
 

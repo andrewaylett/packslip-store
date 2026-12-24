@@ -13,6 +13,9 @@ plugins {
   alias(libs.plugins.kotlin.compose)
 }
 
+// Runs the device tests against the release build, which R8 may have taken too much out of.
+val testMinified = providers.gradleProperty("testMinified").isPresent
+
 android {
   namespace = "uk.aylett.packslip.store"
   compileSdk = 37
@@ -35,8 +38,15 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+      if (testMinified) {
+        // Never the real key: this only has to be installable.
+        signingConfig = signingConfigs.getByName("debug")
+        proguardFile("proguard-rules-tested.pro")
+        testProguardFile("proguard-rules-tests.pro")
+      }
     }
   }
+  if (testMinified) testBuildType = "release"
 
   testCoverage {
     jacocoVersion = libs.versions.jacoco.get()

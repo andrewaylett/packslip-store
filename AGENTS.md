@@ -80,6 +80,12 @@ packslip 1.12.2 and mise 2026.12.16.
   satisfy both.
 - **Android orders by `versionCode`, Packslip by semver.** They can disagree, and Android wins.
 
+## Our own releases
+
+- **What we release is minified**, and Sigstore's library finds much of itself by reflection. So the
+  build also runs some of the device tests with `-PtestMinified`. That keeps a little more than a
+  real release does, for the tests' own sake, but nothing of Sigstore's.
+
 ## Decisions
 
 - **Nothing is installed until its manifest's signature has been verified.** Digests in an unverified

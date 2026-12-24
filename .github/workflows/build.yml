@@ -33,6 +33,46 @@ jobs:
     - name: Build
       run: ./gradlew build
 
+  minified:
+    name: Test the minified app
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+    - name: Check out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
+
+    - name: Set up Java
+      uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+
+    - name: Set up Android SDK
+      uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+
+    - name: Allow the emulator to use KVM
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+          sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+
+    # Only the tests of what R8 is likely to break. The others need more of Compose than we ship.
+    - name: Test
+      uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+      with:
+        api-level: 31
+        arch: x86_64
+        script: ./gradlew :app:connectedReleaseAndroidTest -PtestMinified -Pandroid.testInstrumentationRunnerArguments.class=uk.aylett.packslip.store.BundleVerifierOnDeviceTest,uk.aylett.packslip.store.MainActivityTest
+
+    - name: Show failures
+      if: failure()
+      run: |
+        find app/build/outputs/androidTest-results -name '*.xml' -exec \
+          grep -hE -A 40 '<(testcase|failure)' {} + || true
+
   device:
     name: Test on a device
     runs-on: ubuntu-latest
