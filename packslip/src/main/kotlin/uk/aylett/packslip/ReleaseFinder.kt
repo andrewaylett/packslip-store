@@ -1,0 +1,185 @@
+/*
+ * Copyright 2026 Andrew Aylett
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package uk.aylett.packslip
+
+/** The release to install, and anything that the user should know about how it was chosen. */
+public data class FoundRelease(
+  val release: VerifiedRelease,
+  /** Why this is not the release that the project recommends, or null if it is, or if none is. */
+  val skippedRecommendation: String? = null,
+)
+
+/**
+ * Finds the release that a reference asks for.
+ *
+ * See <https://packslip.dev/release/v1/#discovery>.
+ */
+public class ReleaseFinder(
+  private val fetcher: Fetcher,
+  private val verifier: BundleVerifier,
+) {
+  private val gitHub = GitHubReleases(fetcher)
+
+  /**
+   * @param isUsable whether there is anything in a release that we could install. Releases without
+   *   are passed over, unlike ones that fail verification, which are always an error.
+   * @throws DiscoveryException if there is no such release
+   * @throws VerificationException if the release is not genuine
+   * @throws java.io.IOException if we could not find out
+   */
+  public fun find(
+    reference: ProjectReference,
+    isUsable: (ReleaseStatement) -> Boolean = { true },
+  ): FoundRelease {
+    val project = reference.project
+    val repository =
+      project.repository
+        ?: throw DiscoveryException("Only projects on GitHub can be found, and $project is not")
+    refuseReleaseList(project, repository)
+
+    // Asking for the recommended release alone saves us from listing the rest, which matters as
+    // GitHub answers very few anonymous requests.
+    var skipped: String? = null
+    if (reference.version == null) {
+      val recommended = gitHub.latest(repository)?.let { candidate(it, project) }
+      if (recommended != null) {
+        val release = if (recommended.version.isPrerelease) null else read(recommended, project)
+        if (release != null && isUsable(release.statement)) return FoundRelease(release)
+        skipped =
+          "$project recommends ${recommended.version}, but " +
+          when {
+            recommended.version.isPrerelease -> "that is a prerelease"
+            release == null -> "that has no manifest"
+            else -> "that has nothing for this device"
+          }
+      }
+    }
+
+    val releases =
+      gitHub.all(repository) ?: throw DiscoveryException("There is no repository for $project")
+    val candidates =
+      releases
+        .filterNot { it.isDraft }
+        .mapNotNull { candidate(it, project) }
+        .filter {
+          it.isRequested(reference.version) &&
+            it.release.assets.keys
+              .any(::isBundle)
+        }.sortedByDescending { it.version }
+    val found =
+      candidates
+        .asSequence()
+        .take(MAX_CANDIDATES)
+        .mapNotNull { read(it, project) }
+        .firstOrNull { isUsable(it.statement) }
+    if (found != null) return FoundRelease(found, skipped)
+    throw DiscoveryException(
+      when {
+        candidates.isEmpty() -> {
+          "$reference has no releases with a manifest"
+        }
+
+        candidates.size > MAX_CANDIDATES -> {
+          "None of the newest $MAX_CANDIDATES releases of $reference has anything for this device"
+        }
+
+        else -> {
+          "No release of $reference has anything for this device"
+        }
+      },
+    )
+  }
+
+  /**
+   * A project may publish a list that withdraws releases. We cannot read one yet, and must not
+   * install what might have been withdrawn.
+   */
+  private fun refuseReleaseList(
+    project: ProjectName,
+    repository: GitHubRepository,
+  ) {
+    val path = project.subpath?.let { "packslip/$it.json" } ?: "packslip.json"
+    val url =
+      "https://raw.githubusercontent.com/${repository.owner}/${repository.name}/HEAD/.well-known/" +
+        path
+    if (fetcher.fetch(url) != null) {
+      throw DiscoveryException("$project has a list of its releases, which we cannot read yet")
+    }
+  }
+
+  private class Candidate(
+    val release: GitHubRelease,
+    val version: Version,
+  ) {
+    fun isRequested(request: String?): Boolean =
+      when (request) {
+        null -> !version.isPrerelease
+        release.tag, release.tag.removePrefix("v") -> true
+        else -> version.matches(request)
+      }
+  }
+
+  private fun candidate(
+    release: GitHubRelease,
+    project: ProjectName,
+  ): Candidate? = Version.fromTag(release.tag, project)?.let { Candidate(release, it) }
+
+  /** Fetches and verifies a release's manifest, or returns null if it has none for [project]. */
+  private fun read(
+    candidate: Candidate,
+    project: ProjectName,
+  ): VerifiedRelease? {
+    val expected =
+      listOfNotNull("packslip", project.subpath?.replace('/', '-'), "sigstore.json")
+        .joinToString(".")
+    val bundle =
+      candidate.release.assets
+        .filterKeys(::isBundle)
+        .entries
+        .sortedByDescending { it.key == expected }
+        .firstNotNullOfOrNull { (name, url) ->
+          val text =
+            fetcher.fetch(url)?.decodeToString()
+              ?: throw DiscoveryException("$url is missing from its release")
+          // What counts is the project that a bundle names, not what it is called. This only looks
+          // at which of the repository's tools it is for, so that a bundle from another repository
+          // is refused, rather than overlooked.
+          val claimed = verifier.claimedProject(text)
+          val isOurs =
+            if (claimed == null) name == expected else claimed.subpath == project.subpath
+          text.takeIf { isOurs }
+        } ?: return null
+    val release = verifier.verify(bundle, project)
+    val version = release.statement.version
+    if (version != candidate.version) {
+      throw VerificationException("The release tagged ${candidate.release.tag} is really $version")
+    }
+    return release
+  }
+
+  private fun isBundle(name: String) =
+    name.startsWith("packslip") && name.endsWith(".sigstore.json")
+
+  private companion object {
+    /** Enough to get past a few releases without an APK, without reading a long history of them. */
+    private const val MAX_CANDIDATES = 10
+  }
+}
+
+public class DiscoveryException(
+  message: String,
+  cause: Throwable? = null,
+) : Exception(message, cause)

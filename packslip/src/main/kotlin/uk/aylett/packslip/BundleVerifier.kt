@@ -63,6 +63,33 @@ public class BundleVerifier private constructor(
   ): VerifiedRelease {
     val repository =
       project.repository ?: refuse("Only projects on GitHub can be verified, and $project is not")
+    val (parsed, statement) = read(bundle)
+    try {
+      val digest =
+        statement.digests.values
+          .first()
+          .hexToByteArray()
+      verifier.verify(digest, parsed, VerificationOptions.empty())
+    } catch (e: KeylessVerificationException) {
+      throw VerificationException("The signature is not valid: ${e.message}", e)
+    }
+
+    val certificate = parsed.certPath.certificates.first() as X509Certificate
+    checkSigner(certificate, statement.identity)
+    checkRepository(certificate, repository)
+    checkProject(statement.project, project)
+    return VerifiedRelease(statement, certificate.text(REPOSITORY_ID))
+  }
+
+  /** Which project a bundle says it is for, or null if it does not say. This proves nothing. */
+  internal fun claimedProject(bundle: String): ProjectName? =
+    try {
+      read(bundle).second.project
+    } catch (_: VerificationException) {
+      null
+    }
+
+  private fun read(bundle: String): Pair<Bundle, ReleaseStatement> {
     val parsed =
       try {
         Bundle.from(StringReader(bundle))
@@ -81,21 +108,7 @@ public class BundleVerifier private constructor(
       } catch (e: CharacterCodingException) {
         throw VerificationException("The release's statement is not text", e)
       }
-    try {
-      val digest =
-        statement.digests.values
-          .first()
-          .hexToByteArray()
-      verifier.verify(digest, parsed, VerificationOptions.empty())
-    } catch (e: KeylessVerificationException) {
-      throw VerificationException("The signature is not valid: ${e.message}", e)
-    }
-
-    val certificate = parsed.certPath.certificates.first() as X509Certificate
-    checkSigner(certificate, statement.identity)
-    checkRepository(certificate, repository)
-    checkProject(statement.project, project)
-    return VerifiedRelease(statement, certificate.text(REPOSITORY_ID))
+    return parsed to statement
   }
 
   /** The statement has to be honest about who signed it. */

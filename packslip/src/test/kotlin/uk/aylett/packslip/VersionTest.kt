@@ -23,6 +23,7 @@ import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 
 class VersionTest {
@@ -90,6 +91,25 @@ class VersionTest {
   )
   fun `refuses what is not semver`(text: String) {
     assertNull(Version.parse(text))
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+    "20, 20.1.2, true",
+    "3.1, 3.12.0, false",
+    "1.2.3, 1.2.3+build.5, true",
+    "1.2.3+build.5, 1.2.3+build.5, true",
+    "1.2.3+build.6, 1.2.3+build.5, false",
+    "1.2.0-beta, 1.2.0-beta.2, true",
+    "1.2.0, 1.2.0-beta.2, false",
+    "1, 1.2.0-beta.2, false",
+  )
+  fun `matches a request`(
+    request: String,
+    version: String,
+    expected: Boolean,
+  ) {
+    assertEquals(expected, version(version).matches(request))
   }
 
   private fun version(text: String) = checkNotNull(Version.parse(text)) { text }
