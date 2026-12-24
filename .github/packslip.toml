@@ -1,0 +1,10 @@
+# What the packslip action in release.yml cannot work out about the APK for itself. The action
+# supplies the project, version and URLs.
+
+[[artifact]]
+path = "dist/packslip-store.apk"
+# See "Android in Packslip" in AGENTS.md.
+format = "apk"
+os = "android"
+# There is no native code in it.
+arch = "any"
