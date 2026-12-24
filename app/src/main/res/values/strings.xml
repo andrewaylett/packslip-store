@@ -22,6 +22,7 @@
   <string name="project_example">For example, packslip:owner/repo</string>
   <string name="add">Add</string>
   <string name="remove">Remove</string>
+  <string name="button_for_project">%1$s: %2$s</string>
   <string name="checking">Checking…</string>
   <string name="check">Check again</string>
   <string name="available">Version %1$s is available</string>
