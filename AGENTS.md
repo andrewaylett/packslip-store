@@ -32,6 +32,16 @@ sign for a project. Writing our own would be less code to ship, and more to get 
 - **Only GitHub projects can be verified.** Any other project needs its public key, which the user
   would have to supply.
 
+## Finding releases
+
+- **GitHub answers 60 anonymous requests an hour**, for everything behind one address. So we ask only
+  for the recommended release, and list the rest only if that will not do.
+- **A project with a supplementary release list is refused.** The list can withdraw releases, so
+  ignoring one could install something that its author has disowned. Reading them is still to do.
+- **A release without an APK is passed over, but one that fails verification is an error.** Falling
+  back to an older release would hide an attack.
+- **There is no minimum release age**, unlike in mise, which waits for a day by default.
+
 ## Android in Packslip
 
 Checked in December 2026 against the [specification](https://packslip.dev/release/v1/),

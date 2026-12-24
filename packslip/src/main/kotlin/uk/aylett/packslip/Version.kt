@@ -43,6 +43,19 @@ public class Version private constructor(
         }
       }
 
+  /**
+   * Whether this is one of the versions that a request such as `1.2` or `1.2.0-beta` asks for.
+   *
+   * See <https://packslip.dev/release/v1/#matching-a-request>.
+   */
+  internal fun matches(request: String): Boolean {
+    val withoutBuild = text.substringBefore('+')
+    return text == request ||
+      withoutBuild == request ||
+      // Prereleases have to be asked for.
+      (withoutBuild.startsWith("$request.") && (!isPrerelease || '-' in request))
+  }
+
   override fun equals(other: Any?): Boolean = other is Version && text == other.text
 
   override fun hashCode(): Int = text.hashCode()
