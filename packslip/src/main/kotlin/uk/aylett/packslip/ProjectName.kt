@@ -24,6 +24,30 @@ package uk.aylett.packslip
 public value class ProjectName private constructor(
   public val value: String,
 ) {
+  /** The repository on GitHub that this names, or null if it is somewhere else. */
+  public val repository: GitHubRepository?
+    get() {
+      val segments = value.split('/')
+      return if (segments.first() == GITHUB && segments.size >= 3) {
+        GitHubRepository(segments[1], segments[2])
+      } else {
+        null
+      }
+    }
+
+  /** Which of a GitHub repository's tools this names, if it says. */
+  public val subpath: String?
+    get() =
+      if (repository == null) {
+        null
+      } else {
+        value
+          .split('/')
+          .drop(3)
+          .joinToString("/")
+          .ifEmpty { null }
+      }
+
   override fun toString(): String = value
 
   public companion object {
@@ -60,3 +84,8 @@ public value class ProjectName private constructor(
     }
   }
 }
+
+public data class GitHubRepository(
+  val owner: String,
+  val name: String,
+)
