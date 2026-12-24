@@ -79,6 +79,8 @@ packslip 1.12.2 and mise 2026.12.16.
 - **Android pins the APK's signing certificate**, separately from Packslip's signer. An update has to
   satisfy both.
 - **Android orders by `versionCode`, Packslip by semver.** They can disagree, and Android wins.
+- **Android recolours apps that say they are light**, if the user has expanded the dark theme. So
+  the XML theme has a dark version, even though Compose draws nearly everything.
 
 ## Our own releases
 
