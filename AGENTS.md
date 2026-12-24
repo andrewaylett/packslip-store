@@ -11,6 +11,10 @@ names a project, and the project's own signed manifest says what to install.
   us, we are wrong.
 - `:app` is everything that needs Android.
 
+Everything in a statement is checked, including the parts that we do not use, so that we refuse
+exactly what other consumers refuse. A valid statement is still not a genuine one: that depends on
+the signature of the bundle around it.
+
 ## Android in Packslip
 
 Checked in December 2026 against the [specification](https://packslip.dev/release/v1/),
