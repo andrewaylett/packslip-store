@@ -64,6 +64,10 @@ for _ in {1..20}; do
     echo "::warning::GitHub is refusing requests, so we could not check that the app finds releases."
     exit 0
   fi
+  # The emulator's network is not always ready. A real fault will still be there next time.
+  if grep -qE 'text="(Failed to connect|Unable to resolve host)' "$work/screen"; then
+    tap 'text="Check again"'
+  fi
 done
 cat "$work/screen"
 check_open
