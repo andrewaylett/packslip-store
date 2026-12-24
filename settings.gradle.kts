@@ -3,8 +3,10 @@
 pluginManagement {
   repositories {
     google()
-    mavenCentral()
+    // Before Maven Central, which often refuses GitHub's runners. Gradle gives up when a repository
+    // fails, rather than trying the next.
     gradlePluginPortal()
+    mavenCentral()
   }
 }
 
