@@ -30,14 +30,23 @@ class InstallReceiver : BroadcastReceiver() {
     context: Context,
     intent: Intent,
   ) {
-    val projects = (context.applicationContext as PackslipStoreApplication).trackedProjects
+    val application = context.applicationContext as PackslipStoreApplication
+    val projects = application.trackedProjects
     val project = ProjectName.parse(checkNotNull(intent.getStringExtra(EXTRA_PROJECT)))
     val change =
       when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
         PackageInstaller.STATUS_PENDING_USER_ACTION -> {
           val question =
-            IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
-          context.startActivity(checkNotNull(question).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            checkNotNull(
+              IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          // Android does not let us interrupt the user when they are doing something else.
+          if (MainActivity.isVisible) {
+            context.startActivity(question)
+          } else {
+            application.notifications.askAbout(project, question)
+          }
+          projects.onQuestionAsked(project)
           return
         }
 

@@ -27,33 +27,44 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import uk.aylett.packslip.BundleVerifier
+import uk.aylett.packslip.FoundRelease
+import uk.aylett.packslip.ProjectName
 import uk.aylett.packslip.ProjectReference
-import uk.aylett.packslip.ReleaseFinder
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
 
 @RunWith(AndroidJUnit4::class)
 class TrackedProjectsTest {
   @get:Rule val folder = TemporaryFolder()
 
-  /** Runs [block] as if in a process of its own, with no network. */
-  private fun withProjects(block: suspend (TrackedProjects) -> Unit) =
-    runBlocking {
-      val job = Job()
-      val projects =
-        TrackedProjects(
-          store = TrackedProjectStore(File(folder.root, "projects")),
-          scope = CoroutineScope(job + Dispatchers.Main),
-          installApk = {},
-          isPresent = { true },
-          finder = { ReleaseFinder({ throw IOException("offline") }, BundleVerifier.create()) },
-        )
-      withTimeout(30_000) { block(projects) }
-      // Everything has to be saved before the next process starts.
-      job.complete()
-      job.join()
-    }
+  private val installs = CopyOnWriteArrayList<String>()
+  private val approvals = CopyOnWriteArrayList<ProjectName>()
+
+  /** Runs [block] as if in a process of its own. */
+  private fun withProjects(
+    findRelease: () -> FoundRelease = { throw IOException("offline") },
+    block: suspend (TrackedProjects) -> Unit,
+  ) = runBlocking {
+    val job = Job()
+    val projects =
+      TrackedProjects(
+        store = TrackedProjectStore(File(folder.root, "projects")),
+        scope = CoroutineScope(job + Dispatchers.Main),
+        installApk = {
+          installs +=
+            it.release.statement.version
+              .toString()
+        },
+        isPresent = { true },
+        onApprovalNeeded = { approvals += it },
+        findRelease = { _, _, _ -> findRelease() },
+      )
+    withTimeout(30_000) { block(projects) }
+    // Everything has to be saved before the next process starts.
+    job.complete()
+    job.join()
+  }
 
   private suspend fun TrackedProjects.waitFor(vararg expected: TrackedProject) =
     assertEquals(expected.toList(), all.first { it == expected.toList() })
@@ -94,6 +105,44 @@ class TrackedProjectsTest {
       it.add(pinned)
       it.waitFor(TrackedProject(pinned, installed("1.0.0"), OFFLINE))
     }
+  }
+
+  @Test
+  fun updatesWhatIsInstalled() {
+    withProjects(findRelease = { FoundRelease(release("1.1.0")) }) {
+      it.add(ProjectReference.parse("owner/not-installed")).join()
+      it.add(reference).join()
+      it.onInstalled(reference.project, installed("1.0.0")).join()
+      it.updateAll().join()
+    }
+    assertEquals(listOf("1.1.0"), installs)
+    assertEquals(emptyList<ProjectName>(), approvals)
+  }
+
+  @Test
+  fun leavesAnUpdateThatDeservesLessTrustToTheUser() {
+    val changed =
+      release(
+        "1.1.0",
+      ).let { it.copy(statement = it.statement.copy(isRepackaged = true)) }
+    withProjects(findRelease = { FoundRelease(changed) }) {
+      it.add(reference).join()
+      it.onInstalled(reference.project, installed("1.0.0")).join()
+      it.updateAll().join()
+    }
+    assertEquals(emptyList<String>(), installs)
+    assertEquals(listOf(reference.project), approvals)
+  }
+
+  @Test
+  fun doesNotGoBackToAnOlderRelease() {
+    withProjects(findRelease = { FoundRelease(release("0.9.0")) }) {
+      it.add(reference).join()
+      it.onInstalled(reference.project, installed("1.0.0")).join()
+      it.updateAll().join()
+      it.waitFor(TrackedProject(reference, installed("1.0.0"), ReleaseStatus.UpToDate))
+    }
+    assertEquals(emptyList<String>(), installs)
   }
 
   private companion object {

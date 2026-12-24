@@ -32,6 +32,8 @@
   <string name="install_changed">Trust and install</string>
   <string name="install_cancelled">The installation was cancelled</string>
   <string name="install_failed">Android would not install it, and did not say why</string>
+  <string name="updates">Updates</string>
+  <string name="update_needs_you">An update needs your approval</string>
   <string name="signer_changed">This is not signed by the same workflow as the last version.</string>
   <string name="workflow_unpinned">Any workflow in the project’s repository will be able to sign future versions.</string>
   <string name="repackaged">This was described by somebody other than its publisher.</string>

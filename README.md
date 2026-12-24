@@ -5,7 +5,9 @@ An Android app store with no catalogue. You give it the name of a project that p
 [mise](https://mise.jdx.dev/dev-tools/backends/packslip.html) accepts, and it installs the
 project's app and keeps it up to date.
 
-The app is under construction, and cannot yet install anything.
+The app is under construction. It has never installed a real app, as we do not know of a project that
+publishes one this way. Only projects on GitHub work, and not those with a
+[release list](https://packslip.dev/release/v1/#supplementary-release-lists).
 
 [AGENTS.md](AGENTS.md) explains the design.
 

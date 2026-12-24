@@ -72,6 +72,10 @@ packslip 1.12.2 and mise 2026.12.16.
   goes with the request, and comes back to `InstallReceiver`.
 - **An update must be of the same package** as the last install, or a project could swap in another
   app. Nothing in a manifest says which package an APK is, so we learn it from the first install.
+- **We cannot interrupt the user from the background**, so an update that turns out to need them
+  becomes a notification.
+- **`JobScheduler` is enough for a daily check.** WorkManager would be another library, for the sake
+  of versions of Android that we do not support.
 - **Android pins the APK's signing certificate**, separately from Packslip's signer. An update has to
   satisfy both.
 - **Android orders by `versionCode`, Packslip by semver.** They can disagree, and Android wins.
