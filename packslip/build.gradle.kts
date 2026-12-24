@@ -1,4 +1,5 @@
 plugins {
+  jacoco
   alias(libs.plugins.kotlin.jvm)
 }
 
@@ -11,6 +12,11 @@ kotlin {
 
 tasks.withType<JavaCompile>().configureEach {
   options.release = 17
+}
+
+// We have no lock files: see the root project.
+configurations.configureEach {
+  resolutionStrategy.failOnNonReproducibleResolution()
 }
 
 dependencies {
@@ -28,4 +34,17 @@ dependencies {
 
 tasks.test {
   useJUnitPlatform()
+}
+
+jacoco {
+  toolVersion = libs.versions.jacoco.get()
+}
+
+tasks.jacocoTestReport {
+  // Gradle does not do this for us: without it, the report is skipped.
+  dependsOn(tasks.test)
+  reports {
+    // Sonar reads only the XML.
+    xml.required = true
+  }
 }

@@ -6,6 +6,7 @@ import com.android.build.api.instrumentation.InstrumentationScope
 import org.objectweb.asm.ClassVisitor
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes
+import org.sonarqube.gradle.SonarExtension
 
 plugins {
   alias(libs.plugins.android.application)
@@ -27,11 +28,18 @@ android {
   }
 
   buildTypes {
+    debug {
+      enableAndroidTestCoverage = true
+    }
     release {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
+  }
+
+  testCoverage {
+    jacocoVersion = libs.versions.jacoco.get()
   }
 
   buildFeatures {
@@ -61,6 +69,11 @@ android {
   }
 }
 
+// We have no lock files: see the root project.
+configurations.configureEach {
+  resolutionStrategy.failOnNonReproducibleResolution()
+}
+
 dependencies {
   implementation(project(":packslip"))
 
@@ -80,6 +93,19 @@ dependencies {
   androidTestImplementation(libs.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.test.junit)
   androidTestImplementation(libs.androidx.test.runner)
+}
+
+extensions.configure<SonarExtension> {
+  properties {
+    // Most of this module needs a device to test it, so its coverage comes from one.
+    property(
+      "sonar.coverage.jacoco.xmlReportPaths",
+      layout.buildDirectory
+        .file("reports/coverage/androidTest/debug/connected/report.xml")
+        .get()
+        .asFile.path,
+    )
+  }
 }
 
 /**

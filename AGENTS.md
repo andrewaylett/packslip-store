@@ -90,6 +90,22 @@ packslip 1.12.2 and mise 2026.12.16.
   need the user to enable Android's "advanced flow", and that is between them and Android.
 - **Backup is off** until we have decided what restoring a pinned signer to a new device means.
 
+## Sonar
+
+[SonarQube Cloud](https://sonarcloud.io/) analyses pull requests and `main`, from the `Sonar` job.
+
+- **There is no token to look after.** The job signs in with GitHub's OIDC, which also tells it which
+  organisation and project to use. Automatic analysis has to stay off in Sonar, or it refuses ours.
+- **The Gradle plugin runs it**, not Sonar's own action, because it tells Sonar what we compile
+  against. Without that, Sonar understands less of the Kotlin.
+- **`:app` gets its coverage from the emulator**, as most of it needs Android to run. Debug builds
+  are therefore instrumented by JaCoCo.
+- **We do not verify dependencies' checksums.** Versions are fixed, and stale checksums would break
+  Renovate's updates. Sonar's complaint (S6474) belongs to no file, so the build cannot ignore it: it
+  is accepted in Sonar instead.
+- **Never require Sonar's own check**, the one its GitHub app adds. It does not run in the merge
+  queue, which would wait for it forever. The `Sonar` job is safe, as GitHub counts a skip as a pass.
+
 ## Documentation
 
 - **Explanation**: this file, and comments. It records why the code is shaped as it is.
