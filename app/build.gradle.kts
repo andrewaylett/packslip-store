@@ -1,3 +1,12 @@
+import com.android.build.api.instrumentation.AsmClassVisitorFactory
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -14,18 +23,36 @@ android {
     targetSdk = 37
     versionCode = 1
     versionName = "0.1.0"
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
   buildTypes {
     release {
       isMinifyEnabled = true
       isShrinkResources = true
-      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }
 
   buildFeatures {
     compose = true
+  }
+
+  packaging {
+    resources {
+      // Several libraries ship files under the same names. Nothing reads these on Android.
+      excludes += listOf("META-INF/DEPENDENCIES", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
+      // Bouncy Castle's licence has to go wherever its code does.
+      merges += "META-INF/LICENSE.md"
+      // From two versions of a client that only fetches trusted roots, which we do not do.
+      pickFirsts += "mozilla/public-suffix-list.txt"
+    }
+  }
+
+  sourceSets {
+    named("androidTest") {
+      resources.srcDir("../packslip/src/test/resources")
+    }
   }
 
   compileOptions {
@@ -37,6 +64,7 @@ android {
 dependencies {
   implementation(project(":packslip"))
 
+  implementation(libs.bouncycastle.provider)
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.activity.compose)
 
@@ -45,4 +73,66 @@ dependencies {
   implementation(libs.compose.material3)
   implementation(libs.compose.ui.tooling.preview)
   debugImplementation(libs.compose.ui.tooling)
+
+  androidTestImplementation(libs.androidx.test.junit)
+  androidTestImplementation(libs.androidx.test.runner)
+}
+
+/**
+ * Sigstore's library calls `String.lines()`, which Android only has from version 14, and which
+ * desugaring does not supply. This calls our own instead.
+ */
+abstract class ReplaceStringLines : AsmClassVisitorFactory<InstrumentationParameters.None> {
+  override fun isInstrumentable(classData: ClassData) =
+    classData.className.startsWith("dev.sigstore.")
+
+  override fun createClassVisitor(
+    classContext: ClassContext,
+    nextClassVisitor: ClassVisitor,
+  ): ClassVisitor = StringLinesReplacer(nextClassVisitor)
+}
+
+class StringLinesReplacer(
+  next: ClassVisitor,
+) : ClassVisitor(Opcodes.ASM9, next) {
+  override fun visitMethod(
+    access: Int,
+    name: String?,
+    descriptor: String?,
+    signature: String?,
+    exceptions: Array<out String>?,
+  ): MethodVisitor =
+    object : MethodVisitor(
+      Opcodes.ASM9,
+      super.visitMethod(access, name, descriptor, signature, exceptions),
+    ) {
+      override fun visitMethodInsn(
+        opcode: Int,
+        owner: String,
+        name: String,
+        descriptor: String,
+        isInterface: Boolean,
+      ) {
+        if (owner == "java/lang/String" && name == "lines") {
+          super.visitMethodInsn(
+            Opcodes.INVOKESTATIC,
+            "uk/aylett/packslip/store/MissingFromAndroid",
+            "lines",
+            "(Ljava/lang/String;)Ljava/util/stream/Stream;",
+            false,
+          )
+        } else {
+          super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
+        }
+      }
+    }
+}
+
+androidComponents {
+  onVariants { variant ->
+    variant.instrumentation.transformClassesWith(
+      ReplaceStringLines::class.java,
+      InstrumentationScope.ALL,
+    ) {}
+  }
 }

@@ -15,6 +15,23 @@ Everything in a statement is checked, including the parts that we do not use, so
 exactly what other consumers refuse. A valid statement is still not a genuine one: that depends on
 the signature of the bundle around it.
 
+## Signatures
+
+`BundleVerifier` leaves the cryptography to
+[sigstore-java](https://github.com/sigstore/sigstore-java), and adds Packslip's rules about who may
+sign for a project. Writing our own would be less code to ship, and more to get wrong.
+
+- **sigstore-java does not claim to support Android.** `BundleVerifierOnDeviceTest` is what says that
+  it works, so run it whenever that library changes.
+- **It calls a method that Android 12 and 13 do not have**, so `app/build.gradle.kts` rewrites the
+  call. That can go if `minSdk` reaches 34, or if the library stops calling `String.lines()`.
+- **It needs the real Bouncy Castle**, which `PackslipStoreApplication` swaps in for Android's.
+- **Sigstore's trusted root is a copy**, from
+  [root-signing](https://github.com/sigstore/root-signing/blob/main/targets/trusted_root.json). It
+  goes out of date when Sigstore changes its keys. Until we fetch it, that needs a new release.
+- **Only GitHub projects can be verified.** Any other project needs its public key, which the user
+  would have to supply.
+
 ## Android in Packslip
 
 Checked in December 2026 against the [specification](https://packslip.dev/release/v1/),
