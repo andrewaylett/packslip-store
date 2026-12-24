@@ -55,14 +55,18 @@ public class BundleVerifier private constructor(
    * digests before using them.
    *
    * @param project the project that the user asked for, never one that came from the bundle
+   * @param accepted the last release of [project] that was accepted, which lets us tell a renamed
+   *   repository from a replacement. [AcceptedRelease.changesIn] has more to say about the result.
    * @throws VerificationException if [bundle] is not a release of [project], signed by it
    */
   public fun verify(
     bundle: String,
     project: ProjectName,
+    accepted: AcceptedRelease? = null,
   ): VerifiedRelease {
-    val repository =
-      project.repository ?: refuse("Only projects on GitHub can be verified, and $project is not")
+    if (project.repository == null) {
+      refuse("Only projects on GitHub can be verified, and $project is not")
+    }
     val (parsed, statement) = read(bundle)
     try {
       val digest =
@@ -76,11 +80,12 @@ public class BundleVerifier private constructor(
 
     val certificate = parsed.certPath.certificates.first() as X509Certificate
     checkSigner(certificate, statement.identity)
-    checkRepository(certificate, repository)
-    if (!statement.project.isSameAs(project)) {
-      refuse("The release is of ${statement.project}, not of $project")
-    }
-    return VerifiedRelease(statement, certificate.text(REPOSITORY_ID))
+    val signed =
+      statement.project.repository ?: refuse("The release is of ${statement.project}, not $project")
+    checkRepository(certificate, signed)
+    val repositoryId = certificate.text(REPOSITORY_ID)
+    checkIdentity(project, statement.project, repositoryId, accepted?.repositoryId)
+    return VerifiedRelease(statement, repositoryId)
   }
 
   /** Which project a bundle says it is for, or null if it does not say. This proves nothing. */

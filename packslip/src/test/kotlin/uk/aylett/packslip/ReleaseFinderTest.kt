@@ -54,7 +54,7 @@ class ReleaseFinderTest {
     reference: String = "jdx/hk",
     isUsable: (ReleaseStatement) -> Boolean = { true },
   ) = ReleaseFinder({ pages[it]?.toByteArray() }, verifier)
-    .find(ProjectReference.parse(reference), isUsable)
+    .find(ProjectReference.parse(reference), isUsable = isUsable)
 
   private val FoundRelease.version
     get() = release.statement.version.toString()

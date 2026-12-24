@@ -44,6 +44,8 @@ internal class JsonFields(
 
   fun optionalString(key: String): String? = optional(key)?.asString(at(key))
 
+  fun boolean(key: String): Boolean = optionalBoolean(key) ?: missing(key)
+
   fun optionalBoolean(key: String): Boolean? =
     optional(key)?.let {
       (it as? JsonPrimitive)?.takeUnless(JsonPrimitive::isString)?.booleanOrNull

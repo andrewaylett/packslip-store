@@ -29,6 +29,9 @@ sign for a project. Writing our own would be less code to ship, and more to get 
 - **Sigstore's trusted root is a copy**, from
   [root-signing](https://github.com/sigstore/root-signing/blob/main/targets/trusted_root.json). It
   goes out of date when Sigstore changes its keys. Until we fetch it, that needs a new release.
+- **What we remember is the last release that was accepted**, meaning installed. A release that is
+  signed differently, or says less about how it was built, needs the user to approve it.
+- **A repository is its ID, not its name.** The name can be taken by somebody else after a rename.
 - **Only GitHub projects can be verified.** Any other project needs its public key, which the user
   would have to supply.
 

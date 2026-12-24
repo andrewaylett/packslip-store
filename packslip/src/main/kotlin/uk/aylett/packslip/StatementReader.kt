@@ -152,7 +152,6 @@ private fun readArtifact(
 ): DeclaredArtifact {
   val fields = JsonFields(json, path)
   checkExtensions(fields)
-  fields.strings("provenance")
   val requires = fields.optionalFields("requires")
   // Versions that we cannot compare are a reason to warn, not to refuse.
   requires?.optionalString("os_min")
@@ -168,6 +167,7 @@ private fun readArtifact(
         libc = fields.token("libc"),
         variant = fields.token("variant"),
         url = fields.optionalString("url"),
+        provenance = fields.strings("provenance").toSet(),
       ),
     bins = fields.list("bin", ::readBin),
     requiredLibraries = requires?.takeUnless { it.isNull("libs") }?.strings("libs").orEmpty(),

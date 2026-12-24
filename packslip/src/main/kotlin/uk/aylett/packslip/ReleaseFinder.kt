@@ -34,6 +34,7 @@ public class ReleaseFinder(
   private val gitHub = GitHubReleases(fetcher)
 
   /**
+   * @param accepted the last release of the project that was accepted, if any
    * @param isUsable whether there is anything in a release that we could install. Releases without
    *   are passed over, unlike ones that fail verification, which are always an error.
    * @throws DiscoveryException if there is no such release
@@ -42,6 +43,7 @@ public class ReleaseFinder(
    */
   public fun find(
     reference: ProjectReference,
+    accepted: AcceptedRelease? = null,
     isUsable: (ReleaseStatement) -> Boolean = { true },
   ): FoundRelease {
     val project = reference.project
@@ -56,7 +58,16 @@ public class ReleaseFinder(
     if (reference.version == null) {
       val recommended = gitHub.latest(repository)?.let { candidate(it, project) }
       if (recommended != null) {
-        val release = if (recommended.version.isPrerelease) null else read(recommended, project)
+        val release =
+          if (recommended.version.isPrerelease) {
+            null
+          } else {
+            read(
+              recommended,
+              project,
+              accepted,
+            )
+          }
         if (release != null && isUsable(release.statement)) return FoundRelease(release)
         skipped =
           "$project recommends ${recommended.version}, but " +
@@ -83,7 +94,7 @@ public class ReleaseFinder(
       candidates
         .asSequence()
         .take(MAX_CANDIDATES)
-        .mapNotNull { read(it, project) }
+        .mapNotNull { read(it, project, accepted) }
         .firstOrNull { isUsable(it.statement) }
     if (found != null) return FoundRelease(found, skipped)
     throw DiscoveryException(
@@ -141,6 +152,7 @@ public class ReleaseFinder(
   private fun read(
     candidate: Candidate,
     project: ProjectName,
+    accepted: AcceptedRelease?,
   ): VerifiedRelease? {
     val expected =
       listOfNotNull("packslip", project.subpath?.replace('/', '-'), "sigstore.json")
@@ -162,7 +174,7 @@ public class ReleaseFinder(
             if (claimed == null) name == expected else claimed.subpath == project.subpath
           text.takeIf { isOurs }
         } ?: return null
-    val release = verifier.verify(bundle, project)
+    val release = verifier.verify(bundle, project, accepted)
     val version = release.statement.version
     if (version != candidate.version) {
       throw VerificationException("The release tagged ${candidate.release.tag} is really $version")

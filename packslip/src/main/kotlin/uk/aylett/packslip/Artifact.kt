@@ -30,4 +30,6 @@ public data class Artifact(
   val libc: String? = null,
   val variant: String? = null,
   val url: String? = null,
+  /** Where to find evidence of how the file was built. */
+  val provenance: Set<String> = emptySet(),
 )
