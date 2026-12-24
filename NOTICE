@@ -1,2 +1,7 @@
 Packslip Store
 Copyright 2026 Andrew Aylett
+
+The tests include conformance vectors from Packslip <https://github.com/jdx/packslip>, in
+packslip/src/test/resources/conformance.
+  Copyright (c) 2026 Jeff Dickey.
+  MIT licence, in the same directory.

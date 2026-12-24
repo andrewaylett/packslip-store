@@ -18,4 +18,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "packslip-store"
 
+include(":packslip")
 include(":app")

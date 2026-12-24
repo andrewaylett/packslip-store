@@ -3,6 +3,14 @@
 The app **consumes** Packslip manifests. It has no server, no catalogue and no accounts: the user
 names a project, and the project's own signed manifest says what to install.
 
+## Modules
+
+- `:packslip` reads Packslip and knows nothing about the device. It is plain JVM code, so that
+  Packslip's own [conformance vectors](https://github.com/jdx/packslip/tree/main/tests/conformance)
+  can run without an emulator. They are copied into its test resources. If one disagrees with
+  us, we are wrong.
+- `:app` is everything that needs Android.
+
 ## Android in Packslip
 
 Checked in December 2026 against the [specification](https://packslip.dev/release/v1/),
@@ -16,6 +24,8 @@ packslip 1.12.2 and mise 2026.12.16.
   it both on Linux and when told that it is on Android.
 - **Never accept an APK described as `raw` or `zip`.** It would be tempting, as `packslip create`
   knows those formats, but other consumers would take it for an executable or unpack it.
+- **A universal APK beats one for the device's second ABI.** `arm64-v8a` devices can usually run
+  `armeabi-v7a` too, but the specification makes that a fallback, for when nothing else fits.
 - **`requires.os_min` means nothing for Android.** The specification defines it only for Linux,
   macOS and Windows. An APK carries its own `minSdkVersion`, which Android enforces.
 

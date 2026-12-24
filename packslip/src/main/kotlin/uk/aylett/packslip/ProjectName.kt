@@ -1,0 +1,62 @@
+/*
+ * Copyright 2026 Andrew Aylett
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package uk.aylett.packslip
+
+/**
+ * The name of a project, such as `github.com/owner/repo` or `tool.example.com`.
+ *
+ * See <https://packslip.dev/release/v1/#project-names>.
+ */
+@JvmInline
+public value class ProjectName private constructor(
+  public val value: String,
+) {
+  override fun toString(): String = value
+
+  public companion object {
+    private const val GITHUB = "github.com"
+    private val LABEL = Regex("[a-z0-9]([a-z0-9-]*[a-z0-9])?")
+    private val SEGMENT = Regex("[A-Za-z0-9._~-]+")
+
+    /** Whether [value] is a full project name, as a manifest must give it. */
+    public fun isValid(value: String): Boolean {
+      val parts = value.split('/')
+      val labels = parts.first().split('.')
+      return labels.size > 1 &&
+        labels.all(LABEL::matches) &&
+        parts.drop(1).all { SEGMENT.matches(it) && it != "." && it != ".." }
+    }
+
+    /**
+     * Reads a name as mise does: a first segment without a dot cannot be a host, so it is the owner
+     * of a repository on GitHub.
+     *
+     * @throws InvalidReferenceException if [text] does not name a project
+     */
+    public fun parse(text: String): ProjectName {
+      val name = text.trim('/')
+      val value = if ('.' in name.substringBefore('/')) name else "$GITHUB/$name"
+      val segments = value.split('/')
+      if (!isValid(value) || (segments.first() == GITHUB && segments.size < 3)) {
+        throw InvalidReferenceException(
+          "“$text” is not a project: use github.com/owner/repo, owner/repo or a host such as " +
+            "tool.example.com",
+        )
+      }
+      return ProjectName(value)
+    }
+  }
+}
