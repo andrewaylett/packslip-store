@@ -44,6 +44,16 @@ class BundleVerifierTest {
   }
 
   @Test
+  fun `follows a renamed repository but not a replacement`() {
+    val accepted = AcceptedRelease(verifier.verify(bundle, ProjectName.parse("jdx/hk")))
+    val oldName = ProjectName.parse("jdx/old-name")
+    assertEquals("922514152", verifier.verify(bundle, oldName, accepted).repositoryId)
+    assertThrows<VerificationException> {
+      verifier.verify(bundle, ProjectName.parse("jdx/hk"), accepted.copy(repositoryId = "1"))
+    }
+  }
+
+  @Test
   fun `refuses a changed statement`() {
     val payload = Regex("\"payload\":\\s*\"([^\"]+)\"").find(bundle)!!.groupValues[1]
     val statement = Base64.getDecoder().decode(payload).decodeToString()
