@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 
 /** The only genuine release that we have is hk 2.8.0, so GitHub is what varies. */
@@ -151,6 +152,28 @@ class ReleaseFinderTest {
       List(100) { release("v1.0.$it") }.joinToString(",", "[", "]")
     pages["$API/releases?per_page=100&page=2"] = "[${release("v2.8.0")}]"
     assertEquals("2.8.0", find().version)
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+    "JDX/HK, jdx/hk, github.com/jdx/hk",
+    "JDX/HK/Tool, jdx/hk, github.com/jdx/hk/Tool",
+    // Renamed, transferred, or not there.
+    "JDX/HK, jdx/hook, github.com/JDX/HK",
+    "JDX/HK, other/hk, github.com/JDX/HK",
+    "JDX/HK, , github.com/JDX/HK",
+    "Example.com/HK, jdx/hk, example.com/HK",
+  )
+  fun `corrects only the case of a name`(
+    entered: String,
+    fullName: String?,
+    expected: String,
+  ) {
+    if (fullName != null) {
+      pages["https://api.github.com/repos/JDX/HK"] = """{"full_name":"$fullName"}"""
+    }
+    val finder = ReleaseFinder({ pages[it]?.byteInputStream() }, verifier)
+    assertEquals(expected, finder.correctCase(ProjectName.parse(entered)).value)
   }
 
   private companion object {

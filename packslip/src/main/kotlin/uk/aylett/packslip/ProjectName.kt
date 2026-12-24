@@ -77,13 +77,14 @@ public value class ProjectName private constructor(
 
     /**
      * Reads a name as mise does: a first segment without a dot cannot be a host, so it is the owner
-     * of a repository on GitHub.
+     * of a repository on GitHub. Unlike mise, this ignores the host's case, as DNS does.
      *
      * @throws InvalidReferenceException if [text] does not name a project
      */
     public fun parse(text: String): ProjectName {
       val name = text.trim('/')
-      val value = if ('.' in name.substringBefore('/')) name else "$GITHUB/$name"
+      val host = name.substringBefore('/')
+      val value = if ('.' in host) host.lowercase() + name.drop(host.length) else "$GITHUB/$name"
       val segments = value.split('/')
       if (!isValid(value) || (segments.first() == GITHUB && segments.size < 3)) {
         throw InvalidReferenceException(

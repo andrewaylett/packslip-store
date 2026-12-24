@@ -43,6 +43,7 @@ class TrackedProjectsTest {
 
   /** Runs [block] as if in a process of its own. */
   private fun withProjects(
+    correctCase: (ProjectName) -> ProjectName = { throw IOException("offline") },
     findRelease: () -> FoundRelease = { throw IOException("offline") },
     block: suspend (TrackedProjects) -> Unit,
   ) = runBlocking {
@@ -58,6 +59,7 @@ class TrackedProjectsTest {
         },
         isPresent = { true },
         onApprovalNeeded = { approvals += it },
+        correctCase = correctCase,
         findRelease = { _, _, _ -> findRelease() },
       )
     withTimeout(30_000) { block(projects) }
@@ -86,6 +88,19 @@ class TrackedProjectsTest {
       it.remove(new)
       it.waitFor()
     }
+  }
+
+  @Test
+  fun correctsTheCaseOfAProject() {
+    val entered = ProjectReference.parse("Owner/Repo@1")
+    val corrected = ProjectReference.parse("owner/repo@1")
+    withProjects(correctCase = { corrected.project }) {
+      it.add(entered).join()
+      it.waitFor(TrackedProject(corrected, status = OFFLINE))
+      it.add(entered).join()
+      it.waitFor(TrackedProject(corrected, status = OFFLINE))
+    }
+    withProjects { it.waitFor(TrackedProject(corrected)) }
   }
 
   @Test
