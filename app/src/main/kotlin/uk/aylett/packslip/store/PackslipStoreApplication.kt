@@ -59,20 +59,23 @@ class PackslipStoreApplication : Application() {
         onApprovalNeeded = { notifications.askAbout(it, Intent(this, MainActivity::class.java)) },
         onUpdateFailed = notifications::sayFailed,
         correctCase = { finder.correctCase(it) },
+        findList = { project, accepted -> finder.findList(project, accepted) },
         findRelease = {
           reference,
           accepted,
+          list,
           isUsable,
           ->
-          finder.find(reference, accepted, isUsable = isUsable)
+          finder.find(reference, accepted, list, isUsable)
         },
         findAmong = {
           versions,
           reference,
           accepted,
+          list,
           isUsable,
           ->
-          finder.findAmong(versions, reference, accepted, isUsable = isUsable)
+          finder.findAmong(versions, reference, accepted, list, isUsable)
         },
       )
     UpdateJob.schedule(this)
