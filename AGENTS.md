@@ -96,6 +96,9 @@ packslip 1.12.2 and mise 2026.12.16.
 
 ## Our own releases
 
+- **We release nightly, not on every merge**, so that a flurry of merges makes one release. Bigger
+  batches in the merge queue would hold up a lone pull request, and cancelling releases in progress
+  could stop one halfway through publishing.
 - **The signing key is only in the `release` environment**, and only one job of one workflow names
   that. The build and its plugins never see it.
 - **What we release is minified**, and Sigstore's library finds much of itself by reflection. So the

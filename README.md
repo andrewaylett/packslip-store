@@ -87,10 +87,14 @@ do not work there.
 
 ## Releases
 
-`.github/workflows/release.yml` runs on every push to `main`. If anything that goes into the app has
+`.github/workflows/release.yml` runs every night at 03:00 UTC. If anything that goes into the app has
 changed since the last release, it builds a signed APK and publishes it as a
 [GitHub release](https://github.com/aylett/packslip-store/releases), along with a Packslip manifest.
-The app can therefore [keep itself up to date](#using-it).
+The app can therefore [keep itself up to date](#using-it). To release without waiting for the night:
+
+```sh
+gh workflow run release.yml
+```
 
 Releases are numbered by UTC date, `YYYY.MMDD.N`, where `N` counts that day's releases from 1. The
 month has no leading zero, so 5 January 2027 is `2027.105.1`, which keeps it valid Semantic
@@ -133,8 +137,7 @@ base64 < packslip-store-release.p12 | gh secret set --env release RELEASE_KEYSTO
 gh secret set --env release RELEASE_KEYSTORE_PASSWORD
 ```
 
-The next push to `main` that changes the app makes the first release, or
-`gh workflow run release.yml` makes it at once.
+The next nightly run makes the first release, or `gh workflow run release.yml` makes it at once.
 
 Back up the keystore and its password. Android only accepts an update signed with the same key as
 the installed app, so losing it means that every user must uninstall the app to update it, and the app
