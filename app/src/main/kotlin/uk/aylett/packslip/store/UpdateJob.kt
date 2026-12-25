@@ -24,7 +24,10 @@ import android.content.Context
 import kotlinx.coroutines.Job
 import java.util.concurrent.TimeUnit
 
-/** Updates apps once a day. */
+/**
+ * Updates apps, and notices new releases, several times a day. An update waits for a day after we
+ * first see it, so if we looked only once a day then it could take two.
+ */
 class UpdateJob : JobService() {
   private var updating: Job? = null
 
@@ -37,7 +40,7 @@ class UpdateJob : JobService() {
     return true
   }
 
-  /** The next day is soon enough to try again. */
+  /** The next time is soon enough to try again. */
   override fun onStopJob(params: JobParameters): Boolean {
     updating?.cancel()
     return false
@@ -46,14 +49,19 @@ class UpdateJob : JobService() {
   companion object {
     private const val ID = 1
 
+    // Each look at a project costs one of the 60 requests that GitHub allows us in an hour, or two
+    // if it needs an older release. Android puts this off if we are rarely used.
+    private val INTERVAL_MS = TimeUnit.HOURS.toMillis(6)
+
     fun schedule(context: Context) {
       val scheduler = context.getSystemService(JobScheduler::class.java)
-      // Scheduling it again would start the day again, so it might never run.
-      if (scheduler.getPendingJob(ID) != null) return
+      // Scheduling it again would start the wait again, so it might never run. But an older version
+      // of the app may have left one with another interval.
+      if (scheduler.getPendingJob(ID)?.intervalMillis == INTERVAL_MS) return
       scheduler.schedule(
         JobInfo
           .Builder(ID, ComponentName(context, UpdateJob::class.java))
-          .setPeriodic(TimeUnit.DAYS.toMillis(1))
+          .setPeriodic(INTERVAL_MS)
           .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
           .setPersisted(true)
           .build(),

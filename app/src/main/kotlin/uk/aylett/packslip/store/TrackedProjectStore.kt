@@ -66,6 +66,10 @@ class TrackedProjectStore(
       TrackedProject(
         reference = ProjectReference.parse(project.getString("reference")),
         installed = project.optJSONObject("installed")?.let(InstalledApp::fromJson),
+        seen =
+          project.optJSONArray("seen")?.let { seen ->
+            List(seen.length()) { Sighting.fromJson(seen.getJSONObject(it)) }
+          } ?: emptyList(),
       )
     }
   }
@@ -76,7 +80,8 @@ class TrackedProjectStore(
       json.put(
         JSONObject()
           .put("reference", project.reference.toString())
-          .put("installed", project.installed?.toJson()),
+          .put("installed", project.installed?.toJson())
+          .put("seen", JSONArray(project.seen.map(Sighting::toJson))),
       )
     }
     val stream = file.startWrite()

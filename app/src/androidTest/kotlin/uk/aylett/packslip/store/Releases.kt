@@ -29,29 +29,32 @@ val reference = ProjectReference.parse("owner/repo")
 val apk = Artifact("app.apk", size = 5, format = "apk", url = "https://example.com/app.apk")
 
 /** As if verified: only Sigstore can make a real one. */
-fun release(version: String) =
-  VerifiedRelease(
-    ReleaseStatement(
-      project = reference.project,
-      version = Version.parse(version)!!,
-      publishedAt = Instant.EPOCH,
-      tag = null,
-      notesUrl = null,
-      artifacts = listOf(apk),
-      // Of "hello"
-      digests =
-        mapOf(apk.name to "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"),
-      identity =
-        SignerIdentity(
-          SignerIdentity.Scheme.KEYLESS,
-          "https://github.com/owner/repo/.github/workflows/release.yml@refs/tags/v$version",
-          "https://token.actions.githubusercontent.com",
-          pinWorkflow = true,
-        ),
-      isRepackaged = false,
-    ),
-    repositoryId = "1",
-  )
+fun release(
+  version: String,
+  signedAt: Instant = Instant.EPOCH,
+) = VerifiedRelease(
+  ReleaseStatement(
+    project = reference.project,
+    version = Version.parse(version)!!,
+    publishedAt = Instant.EPOCH,
+    tag = null,
+    notesUrl = null,
+    artifacts = listOf(apk),
+    // Of "hello"
+    digests =
+      mapOf(apk.name to "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"),
+    identity =
+      SignerIdentity(
+        SignerIdentity.Scheme.KEYLESS,
+        "https://github.com/owner/repo/.github/workflows/release.yml@refs/tags/v$version",
+        "https://token.actions.githubusercontent.com",
+        pinWorkflow = true,
+      ),
+    isRepackaged = false,
+  ),
+  repositoryId = "1",
+  signedAt = signedAt,
+)
 
 fun installed(version: String) =
   InstalledApp("com.example", Version.parse(version)!!, AcceptedRelease(release(version)))

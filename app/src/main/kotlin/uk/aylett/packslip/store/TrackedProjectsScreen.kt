@@ -15,6 +15,7 @@
  */
 package uk.aylett.packslip.store
 
+import android.text.format.DateUtils
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -53,6 +54,7 @@ import uk.aylett.packslip.InvalidReferenceException
 import uk.aylett.packslip.ProjectReference
 import uk.aylett.packslip.TrustChange
 import uk.aylett.packslip.store.ui.theme.PackslipStoreTheme
+import java.time.Instant
 
 @Composable
 fun TrackedProjectsScreen(
@@ -199,6 +201,9 @@ private fun Status(status: ReleaseStatus) {
             .toString(),
         ),
       )
+      if (status.isRecent) {
+        Text(stringResource(R.string.recent, timeSince(status.release.signedAt)))
+      }
       status.skippedRecommendation?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
       status.changes.forEach {
         Text(stringResource(it.explanation), color = MaterialTheme.colorScheme.error)
@@ -217,6 +222,17 @@ private fun Status(status: ReleaseStatus) {
       Text(status.reason, color = MaterialTheme.colorScheme.error)
     }
   }
+}
+
+/** Such as "3 hours ago". This device's clock may be slow, but nothing was signed in the future. */
+private fun timeSince(then: Instant): String {
+  val now = System.currentTimeMillis()
+  return DateUtils
+    .getRelativeTimeSpanString(
+      minOf(then.toEpochMilli(), now),
+      now,
+      DateUtils.MINUTE_IN_MILLIS,
+    ).toString()
 }
 
 private val TrustChange.explanation

@@ -28,6 +28,7 @@ import uk.aylett.packslip.ProjectName
 import uk.aylett.packslip.SigstoreKeys
 import uk.aylett.packslip.VerificationException
 import java.io.File
+import java.time.Instant
 
 /**
  * `:packslip` tests the rules. This is here because Android's cryptography is not the JVM's, and
@@ -44,6 +45,7 @@ class BundleVerifierOnDeviceTest {
   fun acceptsAGenuineRelease() {
     val release = BundleVerifier.create().verify(bundle, ProjectName.parse("jdx/hk"))
     assertEquals("2.8.0", release.statement.version.toString())
+    assertEquals(Instant.parse("2026-10-20T19:21:06Z"), release.signedAt)
   }
 
   @Test

@@ -47,7 +47,18 @@ sign for a project. Writing our own would be less code to ship, and more to get 
   ignoring one could install something that its author has disowned. Reading them is still to do.
 - **A release without an APK is passed over, but one that fails verification is an error.** Falling
   back to an older release would hide an attack.
-- **There is no minimum release age**, unlike in mise, which waits for a day by default.
+- **An automatic update waits until we have known about the release for a day**, so that somebody has
+  a chance to notice a compromised one. When it was signed would not do, as whoever signed it could
+  hold it back for a day before anybody saw it. A user who taps "Install" does not have to wait.
+- **What we have seen is an APK, and not only its version**, so replacing one starts the wait again.
+- **The clock can be wrong.** A release cannot have been seen before it was signed, or in the future.
+  Neither helps if somebody sets the clock forward once we have seen a release.
+- **If we have only just seen the latest release, we look for an older one that we saw before**, or a
+  project with daily releases would never be updated.
+- **The age that the user is shown comes from when it was signed**, according to Sigstore, as every
+  release of a project that has just been added is new to us. A publisher could backdate the manifest.
+- **We look for updates every six hours, but try each one only once a day**, as trying could mean
+  downloading it all again, or bothering the user again.
 
 ## Android in Packslip
 
@@ -78,7 +89,7 @@ packslip 1.12.2 and mise 2026.12.16.
   app. Nothing in a manifest says which package an APK is, so we learn it from the first install.
 - **We cannot interrupt the user from the background**, so an update that turns out to need them
   becomes a notification.
-- **`JobScheduler` is enough for a daily check.** WorkManager would be another library, for the sake
+- **`JobScheduler` is enough for a regular check.** WorkManager would be another library, for the sake
   of versions of Android that we do not support.
 - **Android pins the APK's signing certificate**, separately from Packslip's signer. An update has to
   satisfy both.

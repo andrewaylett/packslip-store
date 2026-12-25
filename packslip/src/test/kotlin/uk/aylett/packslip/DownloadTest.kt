@@ -48,7 +48,7 @@ class DownloadTest {
         isRepackaged = false,
       )
     val output = ByteArrayOutputStream()
-    VerifiedRelease(statement, null)
+    VerifiedRelease(statement, null, Instant.EPOCH)
       .download(artifact, { content?.byteInputStream() }, output)
     return output.toString()
   }

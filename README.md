@@ -31,8 +31,13 @@ You can add a version after an `@`, as in mise. The `packslip:` prefix is option
 
 ### Updates
 
-The app updates what it has installed once a day, when it is on an unmetered network. It also looks for
-updates when you open it, but leaves you to tap "Install".
+The app looks for updates about every six hours, when it is on an unmetered network. Android can make
+it wait longer if you rarely open it. It installs an update once it has known about it for a day, so
+that there is time for somebody to notice if a release is malicious or broken. If there have been
+several releases since, you get the newest that it has known about for that long.
+
+The app also looks for updates when you open it, but leaves you to tap "Install". That does not wait: if
+the release was signed less than a day ago, the app says so, and you can still install it.
 
 Android can still ask you to confirm an update. If a release is signed differently from the last one,
 or says less about how it was built, you have to approve it in the app first. If you have allowed

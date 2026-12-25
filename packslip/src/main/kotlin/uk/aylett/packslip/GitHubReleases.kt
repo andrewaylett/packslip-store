@@ -24,6 +24,8 @@ import kotlinx.serialization.json.JsonElement
 internal data class GitHubRelease(
   val tag: String,
   val isDraft: Boolean,
+  /** Whether its owner calls it one, whatever its version looks like. */
+  val isPrerelease: Boolean,
   /** Where to download each of the release's files, by name. */
   val assets: Map<String, String>,
 )
@@ -64,6 +66,7 @@ internal class GitHubReleases(
     return GitHubRelease(
       tag = fields.string("tag_name"),
       isDraft = fields.optionalBoolean("draft") ?: false,
+      isPrerelease = fields.optionalBoolean("prerelease") ?: false,
       assets =
         fields
           .list("assets") { asset, path ->

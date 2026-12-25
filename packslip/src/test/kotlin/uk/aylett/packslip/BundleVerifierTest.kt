@@ -16,11 +16,13 @@
 package uk.aylett.packslip
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
+import java.time.Instant
 import java.util.Base64
 
 /** Uses a real release, as there is no other way to get a signature that Sigstore vouches for. */
@@ -35,6 +37,16 @@ class BundleVerifierTest {
     val release = verifier.verify(bundle, ProjectName.parse(name))
     assertEquals("2.8.0", release.statement.version.toString())
     assertEquals("922514152", release.repositoryId)
+    assertEquals(SIGNED_AT, release.signedAt)
+  }
+
+  @Test
+  fun `needs the log to sign for its time`() {
+    val unsigned = bundle.replace(Regex("\"inclusionPromise\":\\s*\\{[^}]*\\},"), "")
+    val moved = unsigned.replace("\"${SIGNED_AT.epochSecond}\"", "\"1\"")
+    assertNotEquals(unsigned, moved)
+    val release = verifier.verify(moved, ProjectName.parse("jdx/hk"))
+    assertEquals(SIGNED_AT, release.signedAt)
   }
 
   @ParameterizedTest
@@ -70,5 +82,9 @@ class BundleVerifierTest {
   @ValueSource(strings = ["", "{}", "[]", "not JSON"])
   fun `refuses what is not a bundle`(text: String) {
     assertThrows<VerificationException> { verifier.verify(text, ProjectName.parse("jdx/hk")) }
+  }
+
+  private companion object {
+    private val SIGNED_AT = Instant.parse("2026-10-20T19:21:06Z")
   }
 }

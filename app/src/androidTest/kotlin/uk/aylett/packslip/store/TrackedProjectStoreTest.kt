@@ -22,7 +22,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import uk.aylett.packslip.ProjectReference
+import uk.aylett.packslip.Version
 import java.io.File
+import java.time.Instant
 
 @RunWith(AndroidJUnit4::class)
 class TrackedProjectStoreTest {
@@ -36,10 +38,24 @@ class TrackedProjectStoreTest {
   }
 
   @Test
+  fun readsWhatOlderVersionsSaved() {
+    File(folder.root, "projects").writeText("""[{"reference":"packslip:github.com/owner/repo"}]""")
+    assertEquals(listOf(TrackedProject(reference)), store.load())
+  }
+
+  @Test
   fun remembersWhatWasSavedLast() {
     val projects =
       listOf(
-        TrackedProject(reference, installed("1.0.0")),
+        TrackedProject(
+          reference,
+          installed("1.0.0"),
+          seen =
+            listOf(
+              Sighting(Version.parse("1.1.0")!!, "abc", Instant.EPOCH),
+              Sighting(Version.parse("1.2.0")!!, "def", Instant.EPOCH, Instant.ofEpochMilli(5)),
+            ),
+        ),
         TrackedProject(ProjectReference.parse("owner/tools/one@1.2")),
       )
     store.save(projects.reversed() + TrackedProject(ProjectReference.parse("owner/other")))
