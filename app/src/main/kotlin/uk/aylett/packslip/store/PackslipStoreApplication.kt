@@ -57,6 +57,7 @@ class PackslipStoreApplication : Application() {
         installApk = ApkInstaller(this, fetcher)::install,
         isPresent = ::isPresent,
         onApprovalNeeded = { notifications.askAbout(it, Intent(this, MainActivity::class.java)) },
+        onUpdateFailed = notifications::sayFailed,
         correctCase = { finder.correctCase(it) },
         findRelease = {
           reference,

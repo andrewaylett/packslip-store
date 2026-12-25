@@ -19,6 +19,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import java.io.IOException
 
 /** A release as GitHub describes it. None of this is signed. */
 internal data class GitHubRelease(
@@ -82,9 +83,9 @@ internal class GitHubReleases(
     try {
       block()
     } catch (e: SerializationException) {
-      throw DiscoveryException("GitHub's answer is not JSON", e)
+      throw IOException("GitHub's answer is not JSON", e)
     } catch (e: InvalidStatementException) {
-      throw DiscoveryException("GitHub's answer makes no sense: ${e.message}", e)
+      throw IOException("GitHub's answer makes no sense: ${e.message}", e)
     }
 
   private companion object {

@@ -26,6 +26,7 @@ import uk.aylett.packslip.Fetcher
 import uk.aylett.packslip.ProjectName
 import uk.aylett.packslip.VerifiedRelease
 import uk.aylett.packslip.download
+import java.io.IOException
 
 /** An APK that is ready to be downloaded and installed. */
 data class InstallRequest(
@@ -34,7 +35,15 @@ data class InstallRequest(
   val apk: Artifact,
   /** The app that this must be an update of, or null if we have not installed it before. */
   val packageName: String?,
+  /** Whether the user did not ask for this, so might have to be told if it fails. */
+  val isAutomatic: Boolean = false,
 )
+
+/** Android would not start to install something. */
+class InstallException(
+  message: String,
+  cause: Throwable,
+) : Exception(message, cause)
 
 /** Hands APKs to Android, which tells [InstallReceiver] how it went. */
 class ApkInstaller(
@@ -45,6 +54,7 @@ class ApkInstaller(
    * Returns once Android has the whole APK, which is before it has installed it.
    *
    * @throws uk.aylett.packslip.VerificationException if the download is not the expected APK
+   * @throws InstallException if there is no room for it
    * @throws java.io.IOException if we could not download it
    */
   fun install(request: InstallRequest) {
@@ -57,7 +67,13 @@ class ApkInstaller(
         // Otherwise a project could install something else in place of an update.
         request.packageName?.let(::setAppPackageName)
       }
-    val id = installer.createSession(params)
+    val id =
+      try {
+        installer.createSession(params)
+      } catch (e: IOException) {
+        // Android says that this is for a lack of space. It must not look like a bad connection.
+        throw InstallException(e.message ?: e.toString(), e)
+      }
     try {
       installer.openSession(id).use { session ->
         session.openWrite("base.apk", 0, request.apk.size).use { output ->
@@ -92,6 +108,7 @@ class ApkInstaller(
           request.release.statement.version
             .toString(),
         ).putExtra(InstallReceiver.EXTRA_ACCEPTED, AcceptedRelease(request.release).toJson())
+        .putExtra(InstallReceiver.EXTRA_AUTOMATIC, request.isAutomatic)
     // It has to be mutable for Android to add the result to it.
     return PendingIntent.getBroadcast(
       context,

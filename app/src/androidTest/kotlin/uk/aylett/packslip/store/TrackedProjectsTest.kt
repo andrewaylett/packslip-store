@@ -31,6 +31,7 @@ import uk.aylett.packslip.FoundRelease
 import uk.aylett.packslip.ProjectName
 import uk.aylett.packslip.ProjectReference
 import uk.aylett.packslip.ReleaseStatement
+import uk.aylett.packslip.VerificationException
 import uk.aylett.packslip.VerifiedRelease
 import uk.aylett.packslip.Version
 import java.io.File
@@ -45,6 +46,7 @@ class TrackedProjectsTest {
 
   private val installs = CopyOnWriteArrayList<String>()
   private val approvals = CopyOnWriteArrayList<ProjectName>()
+  private val failures = CopyOnWriteArrayList<String>()
 
   @Volatile private var now = Instant.parse("2027-01-01T00:00:00Z")
 
@@ -67,6 +69,7 @@ class TrackedProjectsTest {
         },
         isPresent = { true },
         onApprovalNeeded = { approvals += it },
+        onUpdateFailed = { _, reason -> failures += reason },
         correctCase = correctCase,
         findRelease = { _, _, _ -> findRelease() },
         findAmong = { versions, _, _, isUsable -> findAmong(versions, isUsable) },
@@ -277,6 +280,72 @@ class TrackedProjectsTest {
       it.waitFor(TrackedProject(reference, installed("1.0.0"), ReleaseStatus.UpToDate))
     }
     assertEquals(emptyList<String>(), installs)
+  }
+
+  @Test
+  fun saysOnceWhenAnUpdateCannotBeTrusted() {
+    fun check(findRelease: () -> FoundRelease) =
+      withProjects(findRelease = findRelease) { it.updateAll().join() }
+    withProjects {
+      it.add(reference).join()
+      it.onInstalled(reference.project, installed("1.0.0")).join()
+    }
+    repeat(2) { check { throw VerificationException("forged") } }
+    assertEquals(listOf("forged"), failures)
+    // Not knowing is no sign that it has been solved.
+    check { throw IOException("offline") }
+    check { throw VerificationException("forged") }
+    assertEquals(listOf("forged"), failures)
+    check { FoundRelease(release("1.0.0")) }
+    check { throw VerificationException("forged") }
+    assertEquals(listOf("forged", "forged"), failures)
+  }
+
+  @Test
+  fun saysOnceWhenAVersionCannotBeInstalled() {
+    fun update(version: String) =
+      withProjects(findRelease = { FoundRelease(release(version)) }) {
+        it.updateAll().join()
+        it.updateAfter(Duration.ofDays(1))
+        it.onNotInstalled(reference.project, "no $version", Version.parse(version)).join()
+      }
+    withProjects {
+      it.add(reference).join()
+      it.onInstalled(reference.project, installed("1.0.0")).join()
+    }
+    repeat(2) { update("1.1.0") }
+    update("1.2.0")
+    assertEquals(listOf("1.1.0", "1.1.0", "1.2.0"), installs)
+    assertEquals(listOf("no 1.1.0", "no 1.2.0"), failures)
+  }
+
+  @Test
+  fun saysWhenAnOlderUpdateCannotBeTrusted() {
+    var latest = release("1.1.0")
+    withProjects(
+      findRelease = { FoundRelease(latest) },
+      findAmong = { _, _ -> throw VerificationException("forged") },
+    ) {
+      it.addInstalled()
+      it.updateAll().join()
+      latest = release("1.2.0")
+      it.updateAfter(Duration.ofDays(1))
+      it.updateAfter(Duration.ofHours(6))
+    }
+    assertEquals(emptyList<String>(), installs)
+    assertEquals(listOf("forged"), failures)
+  }
+
+  @Test
+  fun leavesFailuresOnScreenIfTheUserIsThere() {
+    withProjects(findRelease = { throw VerificationException("forged") }) {
+      it.add(reference).join()
+      it.onInstalled(reference.project, installed("1.0.0")).join()
+      it.check(reference).join()
+      val failed = ReleaseStatus.Failed("forged", isLasting = true)
+      it.waitFor(TrackedProject(reference, installed("1.0.0"), failed))
+    }
+    assertEquals(emptyList<String>(), failures)
   }
 
   private companion object {
