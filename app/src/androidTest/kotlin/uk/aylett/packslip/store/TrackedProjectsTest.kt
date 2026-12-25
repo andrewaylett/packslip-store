@@ -30,8 +30,13 @@ import org.junit.runner.RunWith
 import uk.aylett.packslip.FoundRelease
 import uk.aylett.packslip.ProjectName
 import uk.aylett.packslip.ProjectReference
+import uk.aylett.packslip.ReleaseStatement
+import uk.aylett.packslip.VerifiedRelease
+import uk.aylett.packslip.Version
 import java.io.File
 import java.io.IOException
+import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 
 @RunWith(AndroidJUnit4::class)
@@ -41,10 +46,13 @@ class TrackedProjectsTest {
   private val installs = CopyOnWriteArrayList<String>()
   private val approvals = CopyOnWriteArrayList<ProjectName>()
 
+  @Volatile private var now = Instant.parse("2027-01-01T00:00:00Z")
+
   /** Runs [block] as if in a process of its own. */
   private fun withProjects(
     correctCase: (ProjectName) -> ProjectName = { throw IOException("offline") },
     findRelease: () -> FoundRelease = { throw IOException("offline") },
+    findAmong: (Set<Version>, (ReleaseStatement) -> Boolean) -> VerifiedRelease? = { _, _ -> null },
     block: suspend (TrackedProjects) -> Unit,
   ) = runBlocking {
     val job = Job()
@@ -61,6 +69,8 @@ class TrackedProjectsTest {
         onApprovalNeeded = { approvals += it },
         correctCase = correctCase,
         findRelease = { _, _, _ -> findRelease() },
+        findAmong = { versions, _, _, isUsable -> findAmong(versions, isUsable) },
+        now = { now },
       )
     withTimeout(30_000) { block(projects) }
     // Everything has to be saved before the next process starts.
@@ -122,28 +132,137 @@ class TrackedProjectsTest {
     }
   }
 
+  private suspend fun TrackedProjects.addInstalled() {
+    add(reference).join()
+    onInstalled(reference.project, installed("1.0.0")).join()
+  }
+
+  private suspend fun TrackedProjects.updateAfter(wait: Duration) {
+    now += wait
+    updateAll().join()
+  }
+
+  /** As if whatever came of the last attempt had left things as they were. */
+  private suspend fun TrackedProjects.failToInstall() =
+    onNotInstalled(reference.project, "no room").join()
+
   @Test
-  fun updatesWhatIsInstalled() {
+  fun updatesWhatIsInstalledOnceItHasBeenSeenForADay() {
     withProjects(findRelease = { FoundRelease(release("1.1.0")) }) {
       it.add(ProjectReference.parse("owner/not-installed")).join()
-      it.add(reference).join()
-      it.onInstalled(reference.project, installed("1.0.0")).join()
+      it.addInstalled()
       it.updateAll().join()
+      it.updateAfter(Duration.ofHours(23))
+      assertEquals(emptyList<String>(), installs)
+    }
+    // It must not start again just because we did.
+    withProjects(findRelease = { FoundRelease(release("1.1.0")) }) {
+      it.updateAfter(Duration.ofHours(1))
     }
     assertEquals(listOf("1.1.0"), installs)
     assertEquals(emptyList<ProjectName>(), approvals)
   }
 
   @Test
+  fun doesNotMakeTheUserWait() {
+    withProjects(findRelease = { FoundRelease(release("1.1.0")) }) {
+      it.addInstalled()
+      it.check(reference).join()
+      it.install(reference).join()
+    }
+    assertEquals(listOf("1.1.0"), installs)
+  }
+
+  @Test
+  fun triesAnUpdateOnlyOnceADay() {
+    withProjects(findRelease = { FoundRelease(release("1.1.0")) }) {
+      it.addInstalled()
+      it.updateAll().join()
+      it.updateAfter(Duration.ofDays(1))
+      it.failToInstall()
+      it.updateAfter(Duration.ofHours(6))
+      assertEquals(listOf("1.1.0"), installs)
+      it.updateAfter(Duration.ofHours(18))
+    }
+    assertEquals(listOf("1.1.0", "1.1.0"), installs)
+  }
+
+  @Test
+  fun updatesToAnOlderReleaseWhileTheLatestIsNew() {
+    var latest = release("1.1.0")
+    val asked = mutableListOf<Set<Version>>()
+    withProjects(
+      findRelease = { FoundRelease(latest) },
+      findAmong = { versions, isUsable ->
+        asked += versions
+        release("1.1.0").takeIf { isUsable(it.statement) }
+      },
+    ) {
+      it.addInstalled()
+      it.updateAll().join()
+      latest = release("1.2.0")
+      it.updateAfter(Duration.ofHours(20))
+      assertEquals(emptyList<String>(), installs)
+      it.updateAfter(Duration.ofHours(4))
+    }
+    assertEquals(listOf("1.1.0"), installs)
+    assertEquals(listOf(setOf(Version.parse("1.1.0"))), asked)
+  }
+
+  @Test
+  fun startsTheWaitAgainIfTheApkIsReplaced() {
+    val original = release("1.1.0")
+    var latest = original
+    withProjects(findRelease = { FoundRelease(latest) }) {
+      it.addInstalled()
+      it.updateAll().join()
+      latest =
+        original.copy(statement = original.statement.copy(digests = mapOf(apk.name to "00")))
+      it.updateAfter(Duration.ofDays(1))
+      assertEquals(emptyList<String>(), installs)
+      it.updateAfter(Duration.ofDays(1))
+    }
+    assertEquals(listOf("1.1.0"), installs)
+  }
+
+  @Test
+  fun recoversFromAClockThatWasFast() {
+    withProjects(findRelease = { FoundRelease(release("1.1.0")) }) {
+      now += Duration.ofDays(1000)
+      // This sees the release for the first time.
+      it.addInstalled()
+      it.updateAfter(Duration.ofDays(-1000))
+      assertEquals(emptyList<String>(), installs)
+      it.updateAfter(Duration.ofDays(1))
+    }
+    assertEquals(listOf("1.1.0"), installs)
+  }
+
+  @Test
+  fun waitsForADayAfterSigningEvenIfTheClockWasSlow() {
+    val signedAt = now
+    withProjects(findRelease = { FoundRelease(release("1.1.0", signedAt)) }) {
+      now -= Duration.ofDays(1000)
+      // This sees the release for the first time.
+      it.addInstalled()
+      it.updateAfter(Duration.ofDays(1000))
+      assertEquals(emptyList<String>(), installs)
+      it.updateAfter(Duration.ofDays(1))
+    }
+    assertEquals(listOf("1.1.0"), installs)
+  }
+
+  @Test
   fun leavesAnUpdateThatDeservesLessTrustToTheUser() {
     val changed =
-      release(
-        "1.1.0",
-      ).let { it.copy(statement = it.statement.copy(isRepackaged = true)) }
+      release("1.1.0").let { it.copy(statement = it.statement.copy(isRepackaged = true)) }
     withProjects(findRelease = { FoundRelease(changed) }) {
-      it.add(reference).join()
-      it.onInstalled(reference.project, installed("1.0.0")).join()
+      it.addInstalled()
       it.updateAll().join()
+      assertEquals(emptyList<ProjectName>(), approvals)
+      it.updateAfter(Duration.ofDays(1))
+      // Once is enough to be told about it.
+      it.updateAfter(Duration.ofHours(6))
     }
     assertEquals(emptyList<String>(), installs)
     assertEquals(listOf(reference.project), approvals)

@@ -36,6 +36,7 @@ import org.junit.runners.Parameterized.Parameters
 import uk.aylett.packslip.ProjectReference
 import uk.aylett.packslip.TrustChange
 import uk.aylett.packslip.store.ui.theme.PackslipStoreTheme
+import java.time.Instant
 
 /**
  * Has Google's accessibility checks look at what is really on the screen. They cover contrast, the
@@ -77,7 +78,7 @@ class AccessibilityTest(
   fun everyStatus() {
     val available =
       ReleaseStatus.Available(
-        release("1.1.0"),
+        release("1.1.0", signedAt = Instant.now()),
         apk,
         "owner/repo recommends 2.0.0, but that has nothing for this device",
         setOf(TrustChange.SIGNER),

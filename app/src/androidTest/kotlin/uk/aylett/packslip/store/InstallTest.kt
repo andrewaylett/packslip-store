@@ -47,6 +47,8 @@ import uk.aylett.packslip.AcceptedRelease
 import uk.aylett.packslip.FoundRelease
 import uk.aylett.packslip.VerifiedRelease
 import java.security.MessageDigest
+import java.time.Duration
+import java.time.Instant
 
 /** Has Android really install things, and answers its questions as a user would. */
 @RunWith(AndroidJUnit4::class)
@@ -65,6 +67,7 @@ class InstallTest {
   /** What the project offers, with the APK that it says it is. */
   private lateinit var offered: VerifiedRelease
   private var offeredApk = ByteArray(0)
+  private var now = Instant.now()
 
   @Before
   fun replaceProjects() {
@@ -83,6 +86,8 @@ class InstallTest {
         onApprovalNeeded = {},
         correctCase = { it },
         findRelease = { _, _, _ -> FoundRelease(offered) },
+        findAmong = { _, _, _, _ -> null },
+        now = { now },
       )
     application.trackedProjects = projects
   }
@@ -223,6 +228,9 @@ class InstallTest {
     }
     offer("1.1.0")
     runBlocking {
+      projects.updateAll().join()
+      assertEquals("1.0.0", project().installed?.version.toString())
+      now += Duration.ofDays(1)
       projects.updateAll().join()
       waitUntil { it.installed?.version.toString() == "1.1.0" }
       waitForInstall("1.1.0")

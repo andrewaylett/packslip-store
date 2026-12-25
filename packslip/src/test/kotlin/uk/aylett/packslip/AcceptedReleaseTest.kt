@@ -64,6 +64,7 @@ class AcceptedReleaseTest {
       isRepackaged = isRepackaged,
     ),
     repositoryId,
+    signedAt = Instant.EPOCH,
   )
 
   private fun changes(

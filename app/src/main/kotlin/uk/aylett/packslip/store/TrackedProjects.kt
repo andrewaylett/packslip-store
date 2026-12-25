@@ -37,12 +37,16 @@ import uk.aylett.packslip.ReleaseStatement
 import uk.aylett.packslip.Selection
 import uk.aylett.packslip.TrustChange
 import uk.aylett.packslip.VerifiedRelease
+import uk.aylett.packslip.Version
 import uk.aylett.packslip.selectApk
+import java.time.Instant
 
 data class TrackedProject(
   val reference: ProjectReference,
   val installed: InstalledApp? = null,
   val status: ReleaseStatus = ReleaseStatus.Unknown,
+  /** What has been available since the last update. */
+  val seen: List<Sighting> = emptyList(),
 )
 
 sealed interface ReleaseStatus {
@@ -57,7 +61,17 @@ sealed interface ReleaseStatus {
     val skippedRecommendation: String?,
     /** What the user has to approve before we may install it. */
     val changes: Set<TrustChange>,
-  ) : ReleaseStatus
+  ) : ReleaseStatus {
+    val sha256: String
+      get() = release.statement.digests.getValue(apk.name)
+
+    /**
+     * Whether to warn the user that few people can have tried it. This goes by when it was signed,
+     * as everything in a project that has just been added would be new to us.
+     */
+    val isRecent: Boolean
+      get() = release.signedAt > Instant.now() - Sighting.MINIMUM_AGE
+  }
 
   data class Installing(
     val available: Available,
@@ -77,6 +91,7 @@ sealed interface ReleaseStatus {
  *
  * @param correctCase spells a project's name as its owner does. It may fail.
  * @param findRelease finds the latest release that this device can use, given the last one accepted
+ * @param findAmong finds the newest release that this device can use out of the versions given
  * @param installApk hands over an APK, after which [onInstalled] or [onNotInstalled] is called
  * @param isPresent whether there is an app of this name on the device
  * @param onApprovalNeeded is called if an update has to wait because it deserves less trust
@@ -91,6 +106,13 @@ class TrackedProjects(
   private val correctCase: (ProjectName) -> ProjectName,
   private val findRelease:
     (ProjectReference, AcceptedRelease?, (ReleaseStatement) -> Boolean) -> FoundRelease,
+  private val findAmong: (
+    Set<Version>,
+    ProjectReference,
+    AcceptedRelease?,
+    (ReleaseStatement) -> Boolean,
+  ) -> VerifiedRelease?,
+  private val now: () -> Instant = Instant::now,
 ) {
   private val saving = Mutex()
   private val state = MutableStateFlow<List<TrackedProject>>(emptyList())
@@ -105,8 +127,8 @@ class TrackedProjects(
       change { projects ->
         val (same, others) = projects.partition { it.isFor(reference.project) }
         // This stops anything else from checking it before we have corrected its name.
-        others +
-          TrackedProject(reference, same.firstOrNull()?.installed, ReleaseStatus.Checking)
+        val old = same.firstOrNull() ?: TrackedProject(reference)
+        others + old.copy(reference = reference, status = ReleaseStatus.Checking)
       }
     return scope.launch {
       adding.join()
@@ -148,7 +170,20 @@ class TrackedProjects(
         return@launch
       }
       setStatus(reference, ReleaseStatus.Checking)
-      setStatus(reference, withContext(Dispatchers.IO) { findStatus(project) })
+      val status = withContext(Dispatchers.IO) { findStatus(project) }
+      if (status is ReleaseStatus.Available) {
+        change { projects ->
+          projects.map {
+            if (it.reference == reference) {
+              it.copy(status = status, seen = it.seen.with(status, it.installed?.version, now()))
+            } else {
+              it
+            }
+          }
+        }.join()
+      } else {
+        setStatus(reference, status)
+      }
     }
 
   fun checkAll(): Job =
@@ -157,14 +192,17 @@ class TrackedProjects(
       state.value.forEach { check(it.reference) }
     }
 
-  /** Updates whatever the user has installed, except for releases that need their approval. */
+  /**
+   * Updates whatever the user has installed, except to releases that need their approval, or that
+   * we have only just seen.
+   */
   fun updateAll(): Job =
     scope.launch {
       loading.join()
       // One at a time, as nobody is waiting.
       for (reference in state.value.filter(::isInstalled).map(TrackedProject::reference)) {
         check(reference).join()
-        val status = find(reference)?.status as? ReleaseStatus.Available ?: continue
+        val status = findUpdate(reference) ?: continue
         if (status.changes.isEmpty()) {
           install(reference).join()
         } else {
@@ -172,6 +210,42 @@ class TrackedProjects(
         }
       }
     }
+
+  /**
+   * What to update to: the latest, or something older if we have only just seen that. Null if there
+   * is nothing for now, or we tried it not long ago.
+   */
+  private suspend fun findUpdate(reference: ProjectReference): ReleaseStatus.Available? {
+    val project = find(reference) ?: return null
+    val latest = project.status as? ReleaseStatus.Available ?: return null
+    val now = now()
+    val settled = project.seen.filter { it.hasSettled(now) }
+    val update =
+      if (settled.any { it.isOf(latest) }) {
+        latest
+      } else {
+        withContext(Dispatchers.IO) { findOlderStatus(project, latest, settled) }
+      }
+    if (update is ReleaseStatus.Available) {
+      val sighting = settled.first { it.isOf(update) }
+      if (sighting.wasJustTried(now)) return null
+      change { projects ->
+        projects.map { other ->
+          if (other.reference == reference) {
+            other.copy(
+              seen = other.seen.map { if (it == sighting) it.copy(lastTried = now) else it },
+            )
+          } else {
+            other
+          }
+        }
+      }.join()
+    }
+    // The user may have started to install the latest while we were looking.
+    if (update == null || find(reference)?.status != latest) return null
+    setStatus(reference, update)
+    return update as? ReleaseStatus.Available
+  }
 
   private fun isInstalled(project: TrackedProject) =
     project.installed != null && isPresent(project.installed.packageName)
@@ -218,7 +292,15 @@ class TrackedProjects(
   ): Job =
     change { projects ->
       projects.map {
-        if (it.isFor(name)) it.copy(installed = app, status = ReleaseStatus.UpToDate) else it
+        if (it.isFor(name)) {
+          it.copy(
+            installed = app,
+            status = ReleaseStatus.UpToDate,
+            seen = it.seen.filter { sighting -> sighting.version > app.version },
+          )
+        } else {
+          it
+        }
       }
     }
 
@@ -253,39 +335,80 @@ class TrackedProjects(
 
   private fun findStatus(project: TrackedProject): ReleaseStatus =
     try {
-      val abis = Build.SUPPORTED_ABIS.toList()
       val installed = project.installed
-      val found =
-        findRelease(project.reference, installed?.accepted) {
-          it.artifacts.selectApk(abis) != Selection.NoMatch
-        }
-      val version = found.release.statement.version
-      val selection =
-        found.release.statement.artifacts
-          .selectApk(abis)
-      when {
-        // This includes older versions, which a project may go back to recommending. Android would
-        // refuse to install one over a newer one.
-        installed != null && version <= installed.version && isPresent(installed.packageName) -> {
-          ReleaseStatus.UpToDate
-        }
-
-        selection is Selection.Selected -> {
-          ReleaseStatus.Available(
-            found.release,
-            selection.artifact,
-            found.skippedRecommendation,
-            installed?.accepted?.changesIn(found.release).orEmpty(),
-          )
-        }
-
-        else -> {
-          ReleaseStatus.Failed("$version has more than one APK for this device")
-        }
+      val found = findRelease(project.reference, installed?.accepted, ::isUsable)
+      // This includes older versions, which a project may go back to recommending. Android would
+      // refuse to install one over a newer one.
+      if (
+        installed != null &&
+        found.release.statement.version <= installed.version &&
+        isPresent(installed.packageName)
+      ) {
+        ReleaseStatus.UpToDate
+      } else {
+        statusOf(found.release, installed, found.skippedRecommendation)
       }
-    } catch (e: CancellationException) {
-      throw e
     } catch (e: Exception) {
-      ReleaseStatus.Failed(e.message ?: e.toString())
+      failure(e)
     }
+
+  /** The newest of [settled] that [latest] replaced, or null if there is nothing to install. */
+  private fun findOlderStatus(
+    project: TrackedProject,
+    latest: ReleaseStatus.Available,
+    settled: List<Sighting>,
+  ): ReleaseStatus? {
+    val installed = project.installed ?: return null
+    // The project may have gone back to recommending an older version, so newer ones do not count.
+    val older =
+      settled.filter {
+        it.version > installed.version && it.version < latest.release.statement.version
+      }
+    if (older.isEmpty()) return null
+    return try {
+      findAmong(
+        older.map(Sighting::version).toSet(),
+        project.reference,
+        installed.accepted,
+      ) { statement ->
+        val selection = statement.selectApk()
+        selection is Selection.Selected &&
+          older.any {
+            it.version == statement.version &&
+              it.sha256 == statement.digests[selection.artifact.name]
+          }
+      }?.let { statusOf(it, installed, skippedRecommendation = null) }
+    } catch (e: Exception) {
+      failure(e)
+    }
+  }
+
+  private fun statusOf(
+    release: VerifiedRelease,
+    installed: InstalledApp?,
+    skippedRecommendation: String?,
+  ): ReleaseStatus =
+    when (val selection = release.statement.selectApk()) {
+      is Selection.Selected -> {
+        ReleaseStatus.Available(
+          release,
+          selection.artifact,
+          skippedRecommendation,
+          installed?.accepted?.changesIn(release).orEmpty(),
+        )
+      }
+
+      else -> {
+        ReleaseStatus.Failed("${release.statement.version} has more than one APK for this device")
+      }
+    }
+
+  private fun isUsable(statement: ReleaseStatement) = statement.selectApk() != Selection.NoMatch
+
+  private fun ReleaseStatement.selectApk() = artifacts.selectApk(Build.SUPPORTED_ABIS.toList())
+
+  private fun failure(e: Exception): ReleaseStatus {
+    if (e is CancellationException) throw e
+    return ReleaseStatus.Failed(e.message ?: e.toString())
+  }
 }

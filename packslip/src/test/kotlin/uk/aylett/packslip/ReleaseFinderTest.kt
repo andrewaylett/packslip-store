@@ -108,6 +108,42 @@ class ReleaseFinderTest {
     assertThrows<DiscoveryException> { find { false } }
   }
 
+  private fun findAmong(
+    vararg versions: String,
+    reference: String = "jdx/hk",
+    isUsable: (ReleaseStatement) -> Boolean = { true },
+  ) = ReleaseFinder({ pages[it]?.byteInputStream() }, verifier)
+    .findAmong(
+      versions.map { Version.parse(it)!! }.toSet(),
+      ProjectReference.parse(reference),
+      isUsable = isUsable,
+    )?.statement
+    ?.version
+    ?.toString()
+
+  @Test
+  fun `finds the newest of several versions`() {
+    // Anything that it should not look at is broken, so that looking would fail.
+    val broken = BUNDLE to "https://example.com/other"
+    publish(release("v2.9.0", broken), release("v2.8.0"), release("v2.7.0", broken))
+    assertEquals("2.8.0", findAmong("2.7.0", "2.8.0", "2.8.5"))
+    assertNull(findAmong("2.8.5"))
+    assertNull(findAmong("2.8.0") { false })
+  }
+
+  @Test
+  fun `takes a prerelease among several versions only if asked for it`() {
+    publish(release("v2.8.0").replace("{\"tag", "{\"prerelease\":true,\"tag"))
+    assertNull(findAmong("2.8.0"))
+    assertEquals("2.8.0", findAmong("2.8.0", reference = "jdx/hk@2"))
+  }
+
+  @Test
+  fun `refuses the newest of several versions if it is broken`() {
+    publish(release("v2.8.1", BUNDLE to "https://example.com/other"), release("v2.8.0"))
+    assertThrows<VerificationException> { findAmong("2.8.0", "2.8.1") }
+  }
+
   @Test
   fun `goes by what a bundle says and not by what it is called`() {
     publish(

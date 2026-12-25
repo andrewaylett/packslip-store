@@ -30,6 +30,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import uk.aylett.packslip.ProjectReference
 import uk.aylett.packslip.TrustChange
+import java.time.Duration
+import java.time.Instant
 
 @RunWith(AndroidJUnit4::class)
 class TrackedProjectsScreenTest {
@@ -88,5 +90,30 @@ class TrackedProjectsScreenTest {
     compose.onNodeWithText("not signed by the same workflow", substring = true).assertIsDisplayed()
     compose.onNodeWithText("Trust and install").performClick()
     assertEquals(listOf(reference), installs)
+  }
+
+  @Test
+  fun saysHowRecentAReleaseIsButStillInstallsIt() {
+    val signedAt = Instant.now() - Duration.ofHours(3)
+    projects +=
+      TrackedProject(
+        reference,
+        status = ReleaseStatus.Available(release("1.1.0", signedAt), apk, null, emptySet()),
+      )
+    compose.onNodeWithText("released 3 hours ago", substring = true).assertIsDisplayed()
+    compose.onNodeWithText("Install").performClick()
+    assertEquals(listOf(reference), installs)
+  }
+
+  @Test
+  fun saysNothingAboutTheAgeOfAnOlderRelease() {
+    val signedAt = Instant.now() - Duration.ofHours(25)
+    projects +=
+      TrackedProject(
+        reference,
+        status = ReleaseStatus.Available(release("1.1.0", signedAt), apk, null, emptySet()),
+      )
+    compose.onNodeWithText("Version 1.1.0 is available").assertIsDisplayed()
+    compose.onNodeWithText("This was released", substring = true).assertDoesNotExist()
   }
 }

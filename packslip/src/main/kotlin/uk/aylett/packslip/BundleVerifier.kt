@@ -20,11 +20,13 @@ import dev.sigstore.KeylessVerifier
 import dev.sigstore.VerificationOptions
 import dev.sigstore.bundle.Bundle
 import dev.sigstore.bundle.BundleParseException
+import dev.sigstore.timestamp.client.ImmutableTimestampResponse
 import dev.sigstore.trustroot.SigstoreTrustedRoot
 import org.bouncycastle.asn1.ASN1OctetString
 import org.bouncycastle.asn1.ASN1UTF8String
 import java.io.StringReader
 import java.security.cert.X509Certificate
+import java.time.Instant
 
 /** A release that its project really did sign. */
 public data class VerifiedRelease(
@@ -34,6 +36,11 @@ public data class VerifiedRelease(
    * and is never given to another one, so it is what to remember. Old certificates do not have it.
    */
   val repositoryId: String?,
+  /**
+   * When Sigstore saw the signature. Unlike [ReleaseStatement.publishedAt], the publisher cannot
+   * make this any earlier than it was.
+   */
+  val signedAt: Instant,
 )
 
 /**
@@ -93,7 +100,7 @@ public class BundleVerifier private constructor(
     checkRepository(certificate, signed)
     val repositoryId = certificate.text(REPOSITORY_ID)
     checkIdentity(project, statement.project, repositoryId, accepted?.repositoryId)
-    return VerifiedRelease(statement, repositoryId)
+    return VerifiedRelease(statement, repositoryId, signedAt(parsed))
   }
 
   /** Which project a bundle says it is for, or null if it does not say. This proves nothing. */
@@ -124,6 +131,23 @@ public class BundleVerifier private constructor(
         throw VerificationException("The release's statement is not text", e)
       }
     return parsed to statement
+  }
+
+  /** Only for a bundle whose signature has been verified, which checks these times too. */
+  private fun signedAt(bundle: Bundle): Instant {
+    val entry = bundle.entries.first()
+    // Newer logs leave the time to a timestamp authority. A time that the log did not sign for
+    // could have been written by anybody.
+    if (entry.verification.signedEntryTimestamp != null) return entry.integratedTimeInstant
+    return bundle.timestamps
+      .map {
+        ImmutableTimestampResponse
+          .builder()
+          .encoded(*it.rfc3161Timestamp)
+          .build()
+          .genTime
+          .toInstant()
+      }.min()
   }
 
   /** The statement has to be honest about who signed it. */

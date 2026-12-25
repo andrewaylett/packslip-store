@@ -60,9 +60,7 @@ public class ReleaseFinder(
     isUsable: (ReleaseStatement) -> Boolean = { true },
   ): FoundRelease {
     val project = reference.project
-    val repository =
-      project.repository
-        ?: throw DiscoveryException("Only projects on GitHub can be found, and $project is not")
+    val repository = repositoryOf(project)
     // First, so that we hear about new keys even while GitHub is refusing to answer us.
     verifier.refreshKeys()
     refuseReleaseList(project, repository)
@@ -94,17 +92,7 @@ public class ReleaseFinder(
       }
     }
 
-    val releases =
-      gitHub.all(repository) ?: throw DiscoveryException("There is no repository for $project")
-    val candidates =
-      releases
-        .filterNot { it.isDraft }
-        .mapNotNull { candidate(it, project) }
-        .filter {
-          it.isRequested(reference.version) &&
-            it.release.assets.keys
-              .any(::isBundle)
-        }.sortedByDescending { it.version }
+    val candidates = candidates(reference, repository)
     val found =
       candidates
         .asSequence()
@@ -127,6 +115,54 @@ public class ReleaseFinder(
         }
       },
     )
+  }
+
+  /**
+   * Finds the newest of [versions], for when what [find] recommends will not do.
+   *
+   * @return null if none of them is still there and usable, which is normal
+   * @throws DiscoveryException if the project's releases cannot be read
+   * @throws VerificationException if a release that we have to look at is not genuine
+   * @throws java.io.IOException if we could not find out
+   */
+  public fun findAmong(
+    versions: Set<Version>,
+    reference: ProjectReference,
+    accepted: AcceptedRelease? = null,
+    isUsable: (ReleaseStatement) -> Boolean = { true },
+  ): VerifiedRelease? {
+    val project = reference.project
+    val repository = repositoryOf(project)
+    refuseReleaseList(project, repository)
+    return candidates(reference, repository)
+      .asSequence()
+      .filter { it.version in versions }
+      // This is how to take back a release on GitHub without deleting it.
+      .filterNot { reference.version == null && it.release.isPrerelease }
+      .mapNotNull { read(it, project, accepted) }
+      .firstOrNull { isUsable(it.statement) }
+  }
+
+  private fun repositoryOf(project: ProjectName): GitHubRepository =
+    project.repository
+      ?: throw DiscoveryException("Only projects on GitHub can be found, and $project is not")
+
+  /** Every release that might be what [reference] asks for, newest first. */
+  private fun candidates(
+    reference: ProjectReference,
+    repository: GitHubRepository,
+  ): List<Candidate> {
+    val project = reference.project
+    val releases =
+      gitHub.all(repository) ?: throw DiscoveryException("There is no repository for $project")
+    return releases
+      .filterNot { it.isDraft }
+      .mapNotNull { candidate(it, project) }
+      .filter {
+        it.isRequested(reference.version) &&
+          it.release.assets.keys
+            .any(::isBundle)
+      }.sortedByDescending { it.version }
   }
 
   /**
