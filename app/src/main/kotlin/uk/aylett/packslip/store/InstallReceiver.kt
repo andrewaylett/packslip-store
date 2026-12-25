@@ -33,6 +33,7 @@ class InstallReceiver : BroadcastReceiver() {
     val application = context.applicationContext as PackslipStoreApplication
     val projects = application.trackedProjects
     val project = ProjectName.parse(checkNotNull(intent.getStringExtra(EXTRA_PROJECT)))
+    val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
     val change =
       when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
         PackageInstaller.STATUS_PENDING_USER_ACTION -> {
@@ -64,15 +65,17 @@ class InstallReceiver : BroadcastReceiver() {
         }
 
         PackageInstaller.STATUS_FAILURE_ABORTED -> {
-          projects.onNotInstalled(project, context.getString(R.string.install_cancelled))
+          // Android also says this when it refuses an app by itself, such as when it cannot verify
+          // the developer. Only the message tells them apart.
+          val isCancelled = message == null || message.startsWith("INSTALL_FAILED_ABORTED")
+          projects.onNotInstalled(
+            project,
+            if (isCancelled) context.getString(R.string.install_cancelled) else message,
+          )
         }
 
         else -> {
-          projects.onNotInstalled(
-            project,
-            intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-              ?: context.getString(R.string.install_failed),
-          )
+          projects.onNotInstalled(project, message ?: context.getString(R.string.install_failed))
         }
       }
     // Android may stop this process as soon as we return, which could be before it is saved.
