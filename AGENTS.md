@@ -95,6 +95,13 @@ packslip 1.12.2 and mise 2026.12.16.
 - **`requires.os_min` means nothing for Android.** The specification defines it only for Linux,
   macOS and Windows. An APK carries its own `minSdkVersion`, which Android enforces.
 
+## Links
+
+- **A `packslip:` link only fills in the form.** Any page or app can send one, and adding a project
+  is when we first trust whoever signs it.
+- **There is only ever one screen**, so the activity is `singleTask`. An app that sends a link need
+  not ask for a new task, and we would otherwise open a second screen within its own.
+
 ## Android's own rules
 
 - **The first install of an app always asks the user.** Later updates need not, if this app was the
