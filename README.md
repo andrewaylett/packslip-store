@@ -5,11 +5,47 @@ An Android app store with no catalogue. You give it the name of a project that p
 [mise](https://mise.jdx.dev/dev-tools/backends/packslip.html) accepts, and it installs the
 project's app and keeps it up to date.
 
-The app is under construction. It has never installed a real app, as we do not know of a project that
-publishes one this way. Only projects on GitHub work, and not those with a
-[release list](https://packslip.dev/release/v1/#supplementary-release-lists).
+It works: it installs and updates apps, itself included, on a Pixel 6 Pro with Android 17. It needs
+Android 12 or later. [AGENTS.md](AGENTS.md) explains the design.
 
-[AGENTS.md](AGENTS.md) explains the design.
+## Using it
+
+1. Download `packslip-store.apk` from the
+    [latest release](https://github.com/aylett/packslip-store/releases/latest) and install it. Android
+    asks you to allow that for whichever app you downloaded it with.
+2. Open it, type the name of a project, and tap "Add". It finds the latest release for your device and
+    checks who signed it.
+3. Tap "Install". The first time, Android asks you to allow apps from Packslip Store.
+
+These projects all publish apps that it can install:
+
+| Project | App |
+| --- | --- |
+| `aylett/packslip-store` | This one |
+| `aylett/puzzles-android` | Puzzles |
+| `aylett/syncthing-android` | Syncthing |
+
+Add `aylett/packslip-store` first, and install it from there, so that the app keeps itself up to date.
+
+You can add a version after an `@`, as in mise. The `packslip:` prefix is optional.
+
+### Updates
+
+The app updates what it has installed once a day, when it is on an unmetered network. It also looks for
+updates when you open it, but leaves you to tap "Install".
+
+Android can still ask you to confirm an update. If a release is signed differently from the last one,
+or says less about how it was built, you have to approve it in the app first. If you have allowed
+notifications, one tells you when an update is waiting for you.
+
+Removing a project stops its updates, but does not uninstall its app.
+
+### Limits
+
+- Only projects on GitHub work.
+- Projects with a
+  [release list](https://packslip.dev/release/v1/#supplementary-release-lists) are refused.
+- Split APKs and app bundles are not supported: each device needs a single APK.
 
 ## Publishing an app for it
 
@@ -54,8 +90,7 @@ do not work there.
 `.github/workflows/release.yml` runs on every push to `main`. If anything that goes into the app has
 changed since the last release, it builds a signed APK and publishes it as a
 [GitHub release](https://github.com/aylett/packslip-store/releases), along with a Packslip manifest.
-The app can therefore keep itself up to date: install it once by hand, and then add
-`aylett/packslip-store` to it.
+The app can therefore [keep itself up to date](#using-it).
 
 Releases are numbered by UTC date, `YYYY.MMDD.N`, where `N` counts that day's releases from 1. The
 month has no leading zero, so 5 January 2027 is `2027.105.1`, which keeps it valid Semantic
