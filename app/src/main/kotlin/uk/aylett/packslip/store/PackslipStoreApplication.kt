@@ -63,7 +63,7 @@ class PackslipStoreApplication : Application() {
           accepted,
           isUsable,
           ->
-          finder.find(reference, accepted, isUsable)
+          finder.find(reference, accepted, isUsable = isUsable)
         },
         findAmong = {
           versions,
@@ -71,7 +71,7 @@ class PackslipStoreApplication : Application() {
           accepted,
           isUsable,
           ->
-          finder.findAmong(versions, reference, accepted, isUsable)
+          finder.findAmong(versions, reference, accepted, isUsable = isUsable)
         },
       )
     UpdateJob.schedule(this)

@@ -49,7 +49,7 @@ class DownloadTest {
       )
     val output = ByteArrayOutputStream()
     VerifiedRelease(statement, null, Instant.EPOCH)
-      .download(artifact, { content?.byteInputStream() }, output)
+      .download(artifact, { _, _ -> content?.byteInputStream() }, output)
     return output.toString()
   }
 

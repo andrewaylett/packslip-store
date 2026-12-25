@@ -51,8 +51,16 @@ sign for a project. Writing our own would be less code to ship, and more to get 
   for the recommended release, and list the rest only if that will not do.
 - **We ask GitHub how a name is spelt only when it is added**, as that costs a request. A name that
   differs by more than case has been renamed, so we leave it alone.
-- **A project with a supplementary release list is refused.** The list can withdraw releases, so
-  ignoring one could install something that its author has disowned. Reading them is still to do.
+- **A project on any host but GitHub or GitLab has to publish a list of its releases** at a
+  well-known address on that host. We do not follow a redirect to another host for it, as nothing
+  else shows that the list is the project's own.
+- **GitLab projects are refused**, because the specification does not say how to find their releases.
+- **A list is remembered as soon as we have read it**, not once something is installed, so that
+  nobody can take us back to one from before a release was withdrawn. If something else signed it, it
+  is remembered only once the user has approved that.
+- **A GitHub project with a supplementary release list is refused.** The list can withdraw releases,
+  so ignoring one could install something that its author has disowned. Combining one with what
+  GitHub says is still to do.
 - **A release without an APK is passed over, but one that fails verification is an error.** Falling
   back to an older release would hide an attack.
 - **An automatic update waits until we have known about the release for a day**, so that somebody has

@@ -34,7 +34,7 @@ public fun VerifiedRelease.download(
 ) {
   require(artifact in statement.artifacts) { "${artifact.name} is from another release" }
   val url = artifact.url ?: throw IOException("The release does not say where ${artifact.name} is")
-  val input = fetcher.open(url) ?: throw IOException("There is nothing at $url")
+  val input = fetcher.open(url, stayOnHost = false) ?: throw IOException("There is nothing at $url")
   val digest = MessageDigest.getInstance("SHA-256")
   var size = 0L
   input.use {

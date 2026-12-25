@@ -35,7 +35,7 @@ class ApkInstallerTest {
 
   @Test
   fun abandonsADownloadThatIsNotWhatWasSigned() {
-    val installer = ApkInstaller(context) { "hullo".byteInputStream() }
+    val installer = ApkInstaller(context) { _, _ -> "hullo".byteInputStream() }
     assertThrows(VerificationException::class.java) {
       installer.install(InstallRequest(reference.project, release("1.0.0"), apk, null))
     }
