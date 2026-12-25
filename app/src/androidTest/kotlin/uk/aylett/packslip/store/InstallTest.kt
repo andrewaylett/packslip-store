@@ -15,6 +15,7 @@
  */
 package uk.aylett.packslip.store
 
+import android.app.Activity
 import android.app.ActivityOptions
 import android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
 import android.app.Notification
@@ -37,6 +38,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -205,13 +207,13 @@ class InstallTest {
     }
 
   /** Opens the app as a launcher does, which Android can tell from other ways of opening it. */
-  private fun withAppOpen(block: suspend () -> Unit) {
+  private fun withAppOpen(block: suspend (Activity) -> Unit) {
     val activity =
       instrumentation.startActivitySync(
         checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName)),
       )
     try {
-      runBlocking { block() }
+      runBlocking { block(activity) }
     } finally {
       instrumentation.runOnMainSync(activity::finish)
       waitFor("end to the app") { !MainActivity.isVisible }
@@ -338,6 +340,24 @@ class InstallTest {
           .putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, message),
       )
       assertEquals(message, waitForFailure())
+    }
+
+  @Test
+  fun opensTheSameScreenFromANotification() =
+    withAppOpen { opened ->
+      // This also hears when Android goes back to a screen that is already there.
+      val monitor = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
+      try {
+        application.notifications.askAbout(
+          reference.project,
+          Intent(context, MainActivity::class.java),
+        )
+        waitForNotification().contentIntent.send()
+        assertSame(opened, instrumentation.waitForMonitorWithTimeout(monitor, 5_000))
+        assertTrue(MainActivity.isVisible)
+      } finally {
+        instrumentation.removeMonitor(monitor)
+      }
     }
 
   private companion object {
