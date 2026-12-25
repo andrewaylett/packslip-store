@@ -69,6 +69,12 @@ jobs:
         api-level: "37.0"
         target: google_apis
         arch: x86_64
+        # Some runners have a proxy for api.github.com, and a DNS server that sends it to 127.0.0.2,
+        # which means something else inside the emulator. This is the DNS server that the others use:
+        # https://github.com/actions/runner-images/issues/15583
+        # The other options are the action's defaults, which these replace.
+        emulator-options: >-
+          -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -dns-server 127.0.0.53
         script: |
           ./gradlew :app:connectedReleaseAndroidTest -PtestMinified -Pandroid.testInstrumentationRunnerArguments.class=uk.aylett.packslip.store.BundleVerifierOnDeviceTest,uk.aylett.packslip.store.MainActivityTest
           ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=uk.aylett.packslip.store.AccessibilityTest
