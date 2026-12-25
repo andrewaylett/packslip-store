@@ -17,8 +17,15 @@ package uk.aylett.packslip
 
 import dev.sigstore.KeylessVerifier
 import dev.sigstore.TrustedRootProvider
+import dev.sigstore.json.JsonParseException
 import dev.sigstore.trustroot.SigstoreTrustedRoot
+import dev.sigstore.tuf.FileSystemTufStore
 import dev.sigstore.tuf.SigstoreTufClient
+import dev.sigstore.tuf.model.Root
+import dev.sigstore.tuf.model.RootRole
+import dev.sigstore.tuf.model.Snapshot
+import dev.sigstore.tuf.model.Targets
+import dev.sigstore.tuf.model.Timestamp
 import java.io.File
 import java.io.InputStream
 import java.time.Duration
@@ -63,8 +70,7 @@ public class SigstoreKeys internal constructor(
     verifier?.let { if (now - checkedAt < CHECK_INTERVAL.toNanos()) return it }
     failure =
       try {
-        // This does nothing if it worked in the last day.
-        client.update()
+        refresh()
         null
       } catch (e: Exception) {
         onFailure(e)
@@ -72,6 +78,42 @@ public class SigstoreKeys internal constructor(
       }
     checkedAt = now
     return verifierFor(client.sigstoreTrustedRoot ?: lastKeys()).also { verifier = it }
+  }
+
+  private fun refresh() {
+    try {
+      // This does nothing if it worked in the last day.
+      client.update()
+    } catch (e: Exception) {
+      if (!discardDamagedFiles()) throw e
+      client.update()
+    }
+  }
+
+  /**
+   * The client writes over its files in place, so being stopped part-way leaves one that it can never
+   * read again, and it does not replace that by itself.
+   *
+   * The rest are what stop anybody from taking us back to old keys. So this looks at the files
+   * themselves, and keeps any that can be read: the client fails in the same way if it is the network
+   * that sends it nonsense.
+   *
+   * @return whether there were any
+   */
+  private fun discardDamagedFiles(): Boolean {
+    val store = FileSystemTufStore.newFileSystemStore(directory.toPath())
+    val damaged =
+      METADATA.filter { (role, type) ->
+        val file = File(directory, "$role.json")
+        try {
+          // The client would take an empty file for a null.
+          file.exists() && (file.length() == 0L || store.readMeta(role, type).isEmpty)
+        } catch (_: JsonParseException) {
+          true
+        }
+      }
+    damaged.keys.forEach(store::clearMeta)
+    return damaged.isNotEmpty()
   }
 
   /** The client checked these before it saved them, but will not return them unless it is online. */
@@ -86,6 +128,15 @@ public class SigstoreKeys internal constructor(
   internal companion object {
     /** Long enough that checking several projects does not wait for the network each time. */
     private val CHECK_INTERVAL = Duration.ofMinutes(1)
+
+    /** What the client remembers, by the names of its files. */
+    private val METADATA =
+      mapOf(
+        RootRole.ROOT to Root::class.java,
+        RootRole.TIMESTAMP to Timestamp::class.java,
+        RootRole.SNAPSHOT to Snapshot::class.java,
+        RootRole.TARGETS to Targets::class.java,
+      )
 
     // Not relative to this class, as R8 moves the class to another package but leaves the file.
     private const val BUNDLED_KEYS = "/uk/aylett/packslip/trusted_root.json"

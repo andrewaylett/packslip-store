@@ -24,10 +24,14 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -121,6 +125,90 @@ class SigstoreKeysTest {
     assertEquals(1, failures.size)
   }
 
+  /** As if we had been stopped while writing it. */
+  private fun truncate(
+    name: String,
+    toNothing: Boolean = false,
+  ) {
+    val file = File(folder, name)
+    val content = file.readBytes()
+    file.writeBytes(content.copyOf(if (toNothing) 0 else content.size / 2))
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+    "root.json, false",
+    "root.json, true",
+    "timestamp.json, false",
+    "timestamp.json, true",
+    "snapshot.json, false",
+    "snapshot.json, true",
+    "targets.json, false",
+    "targets.json, true",
+    "targets/trusted_root.json, false",
+    "targets/trusted_root.json, true",
+  )
+  fun `recovers from a damaged file`(
+    name: String,
+    isEmpty: Boolean,
+  ) {
+    sigstore.publish(OLD_KEYS)
+    assertRefuses(keys())
+    truncate(name, isEmpty)
+    // There is nothing newer to fetch, so nothing else would have replaced the file.
+    assertRefuses(keys())
+    assertEquals(emptyList<Exception>(), failures)
+    sigstore.publish(NEW_KEYS)
+    assertAccepts(keys())
+    assertEquals(emptyList<Exception>(), failures)
+  }
+
+  @Test
+  fun `keeps the last keys when it discards a damaged file`() {
+    sigstore.publish(NEW_KEYS)
+    assertAccepts(keys())
+    truncate("timestamp.json")
+    sigstore.stop()
+    assertAccepts(keys())
+    assertEquals(1, failures.size)
+    assertFalse(File(folder, "timestamp.json").exists())
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = [false, true])
+  fun `uses the bundled keys if the last ones are damaged`(isEmpty: Boolean) {
+    sigstore.publish(OLD_KEYS)
+    assertRefuses(keys())
+    truncate("targets/trusted_root.json", isEmpty)
+    sigstore.stop()
+    assertAccepts(keys(bundled = NEW_KEYS))
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["{", ""])
+  fun `keeps its files if it is the network that sends nonsense`(nonsense: String) {
+    fun saved() = folder.walk().filter(File::isFile).associate { it.name to it.readText() }
+    sigstore.publish(NEW_KEYS)
+    assertAccepts(keys())
+    val before = saved()
+    sigstore.files["timestamp.json"] = nonsense
+    assertAccepts(keys())
+    assertEquals(1, failures.size)
+    assertEquals(before, saved())
+  }
+
+  @Test
+  fun `is not taken back to old keys because a file was damaged`() {
+    sigstore.publish(OLD_KEYS)
+    val old = sigstore.files.toMap()
+    sigstore.publish(NEW_KEYS)
+    assertAccepts(keys())
+    truncate("timestamp.json")
+    sigstore.files.putAll(old)
+    assertAccepts(keys())
+    assertEquals(1, failures.size)
+  }
+
   private companion object {
     val NEW_KEYS = SigstoreKeys.bundledKeys()
 
@@ -136,7 +224,7 @@ private fun newKey(): KeyPair =
 /** Publishes keys as Sigstore does, but signed by us. */
 private class FakeSigstore {
   /** By their paths. */
-  private val files = mutableMapOf<String, String>()
+  val files = mutableMapOf<String, String>()
   private var version = 0
   var signer = newKey()
   private val root = root(signer)
