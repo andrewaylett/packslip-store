@@ -107,7 +107,16 @@ configurations.androidTestImplementation {
   exclude(group = "com.google.protobuf", module = "protobuf-javalite")
 }
 
+// Apps for the tests to install.
+val fixtures = configurations.dependencyScope("fixtures")
+val fixtureApks =
+  configurations.resolvable("fixtureApks") {
+    extendsFrom(fixtures.get())
+  }
+
 dependencies {
+  add(fixtures.name, project(path = ":fixture", configuration = "apks"))
+
   implementation(project(":packslip"))
 
   implementation(libs.bouncycastle.provider)
@@ -194,8 +203,37 @@ class StringLinesReplacer(
     }
 }
 
+/** Puts APKs where Android's plugin can find them. */
+abstract class CollectApks
+  @Inject
+  constructor(
+    private val files: FileSystemOperations,
+  ) : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val builds: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun collect() {
+      files.sync {
+        from(builds.asFileTree.matching { include("*.apk") })
+        into(assets)
+      }
+    }
+  }
+
 androidComponents {
   onVariants { variant ->
+    variant.androidTest?.let { test ->
+      val collect =
+        tasks.register<CollectApks>("collect${test.name.replaceFirstChar(Char::uppercase)}Apks") {
+          builds.from(fixtureApks)
+        }
+      test.sources.assets?.addGeneratedSourceDirectory(collect, CollectApks::assets)
+    }
     variant.instrumentation.transformClassesWith(
       ReplaceStringLines::class.java,
       InstrumentationScope.ALL,

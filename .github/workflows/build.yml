@@ -71,7 +71,7 @@ jobs:
         arch: x86_64
         script: |
           ./gradlew :app:connectedReleaseAndroidTest -PtestMinified -Pandroid.testInstrumentationRunnerArguments.class=uk.aylett.packslip.store.BundleVerifierOnDeviceTest,uk.aylett.packslip.store.MainActivityTest
-          ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=uk.aylett.packslip.store.AccessibilityTest
+          ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=uk.aylett.packslip.store.AccessibilityTest,uk.aylett.packslip.store.InstallTest
           .github/use-release.sh
 
     - name: Show failures

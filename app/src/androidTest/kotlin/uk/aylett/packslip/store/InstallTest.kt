@@ -1,0 +1,298 @@
+/*
+ * Copyright 2026 Andrew Aylett
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package uk.aylett.packslip.store
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import uk.aylett.packslip.AcceptedRelease
+import uk.aylett.packslip.FoundRelease
+import uk.aylett.packslip.VerifiedRelease
+import java.security.MessageDigest
+
+/** Has Android really install things, and answers its questions as a user would. */
+@RunWith(AndroidJUnit4::class)
+class InstallTest {
+  @get:Rule val folder = TemporaryFolder()
+
+  private val instrumentation = InstrumentationRegistry.getInstrumentation()
+  private val context: Context = instrumentation.targetContext
+  private val application = context.applicationContext as PackslipStoreApplication
+  private val notificationManager = context.getSystemService(NotificationManager::class.java)
+  private val scope = CoroutineScope(Job() + Dispatchers.Main)
+
+  private lateinit var original: TrackedProjects
+  private lateinit var projects: TrackedProjects
+
+  /** What the project offers, with the APK that it says it is. */
+  private lateinit var offered: VerifiedRelease
+  private var offeredApk = ByteArray(0)
+
+  @Before
+  fun replaceProjects() {
+    shell("appops set ${context.packageName} REQUEST_INSTALL_PACKAGES allow")
+    shell("pm grant ${context.packageName} android.permission.POST_NOTIFICATIONS")
+    shell("pm uninstall $PLAIN")
+    notificationManager.cancelAll()
+    original = application.trackedProjects
+    val installer = ApkInstaller(context) { offeredApk.inputStream() }
+    projects =
+      TrackedProjects(
+        store = TrackedProjectStore(folder.root.resolve("projects")),
+        scope = scope,
+        installApk = installer::install,
+        isPresent = { true },
+        onApprovalNeeded = {},
+        correctCase = { it },
+        findRelease = { _, _, _ -> FoundRelease(offered) },
+      )
+    application.trackedProjects = projects
+  }
+
+  @After
+  fun restoreProjects() {
+    application.trackedProjects = original
+    context.packageManager.packageInstaller.run {
+      mySessions.forEach {
+        try {
+          abandonSession(it.sessionId)
+        } catch (_: SecurityException) {
+          // It finished by itself.
+        }
+      }
+    }
+    notificationManager.cancelAll()
+    shell("pm uninstall $PLAIN")
+  }
+
+  private fun shell(command: String): String =
+    ParcelFileDescriptor
+      .AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
+      .use { it.readBytes().decodeToString() }
+
+  private fun offer(
+    version: String,
+    fixture: String = "plain",
+    size: Long? = null,
+  ) {
+    offeredApk =
+      instrumentation.context.assets
+        .open("fixture-$fixture-debug.apk")
+        .use { it.readBytes() }
+    val digest =
+      MessageDigest
+        .getInstance("SHA-256")
+        .digest(offeredApk)
+        .joinToString("") { "%02x".format(it) }
+    offered =
+      release(version).let {
+        it.copy(
+          statement =
+            it.statement.copy(
+              artifacts = listOf(apk.copy(size = size ?: offeredApk.size.toLong())),
+              digests = mapOf(apk.name to digest),
+            ),
+        )
+      }
+  }
+
+  private suspend fun install() {
+    projects.add(reference).join()
+    assertTrue(project().toString(), project().status is ReleaseStatus.Available)
+    projects.install(reference).join()
+  }
+
+  private fun project() = projects.all.value.single()
+
+  private suspend fun waitUntil(isDone: (TrackedProject) -> Boolean): TrackedProject =
+    try {
+      withTimeout(TIMEOUT_MS) { projects.all.first { isDone(it.single()) }.single() }
+    } catch (e: TimeoutCancellationException) {
+      throw AssertionError("Still ${project()}, with ${screen().map { it.text }} on screen", e)
+    }
+
+  private suspend fun waitForFailure() =
+    (waitUntil { it.status is ReleaseStatus.Failed }.status as ReleaseStatus.Failed).reason
+
+  private suspend fun waitForInstall(version: String) {
+    val project = waitUntil { it.status == ReleaseStatus.UpToDate }
+    assertEquals(
+      InstalledApp(PLAIN, offered.statement.version, AcceptedRelease(offered)),
+      project.installed,
+    )
+    assertEquals(version, project.installed?.version.toString())
+  }
+
+  private fun waitForNotification(): Notification {
+    waitFor("a notification") { notificationManager.activeNotifications.isNotEmpty() }
+    return notificationManager.activeNotifications.single().notification
+  }
+
+  private fun waitFor(
+    what: String,
+    isDone: () -> Boolean,
+  ) {
+    val deadline = SystemClock.uptimeMillis() + TIMEOUT_MS
+    while (!isDone()) {
+      if (SystemClock.uptimeMillis() > deadline) {
+        throw AssertionError("No $what, with ${screen().map { it.text }} on screen")
+      }
+      SystemClock.sleep(200)
+    }
+  }
+
+  private fun screen(): List<AccessibilityNodeInfo> {
+    fun below(node: AccessibilityNodeInfo?): List<AccessibilityNodeInfo> =
+      if (node == null) {
+        emptyList()
+      } else {
+        listOf(node) + (0 until node.childCount).flatMap { below(node.getChild(it)) }
+      }
+    return below(instrumentation.uiAutomation.rootInActiveWindow)
+  }
+
+  /** Answers Android's question, whose words depend on its version. */
+  private fun answer(vararg answers: String) =
+    waitFor("button for ${answers.toList()}") {
+      screen()
+        // Our own screen also has a button to install things.
+        .filter { it.packageName != context.packageName && it.isClickable && it.isEnabled }
+        .firstOrNull { button -> answers.any { it.equals(button.text?.toString(), true) } }
+        ?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+    }
+
+  /** Opens the app as a launcher does, which Android can tell from other ways of opening it. */
+  private fun withAppOpen(block: suspend () -> Unit) {
+    val activity =
+      instrumentation.startActivitySync(
+        checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName)),
+      )
+    try {
+      runBlocking { block() }
+    } finally {
+      instrumentation.runOnMainSync(activity::finish)
+      waitFor("end to the app") { !MainActivity.isVisible }
+    }
+  }
+
+  @Test
+  fun installsAndThenUpdatesWithoutAsking() {
+    offer("1.0.0")
+    withAppOpen {
+      install()
+      answer("Install")
+      waitForInstall("1.0.0")
+    }
+    offer("1.1.0")
+    runBlocking {
+      projects.updateAll().join()
+      waitUntil { it.installed?.version.toString() == "1.1.0" }
+      waitForInstall("1.1.0")
+    }
+    assertEquals(0, notificationManager.activeNotifications.size)
+  }
+
+  @Test
+  fun saysWhenTheUserCancels() {
+    offer("1.0.0")
+    withAppOpen {
+      install()
+      answer("Cancel")
+      assertEquals(context.getString(R.string.install_cancelled), waitForFailure())
+      assertNull(project().installed)
+    }
+  }
+
+  @Test
+  fun notifiesAnUnseenUserOfAQuestion() =
+    runBlocking {
+      offer("1.0.0")
+      install()
+      val notification = waitForNotification()
+      assertEquals(
+        reference.project.value,
+        notification.extras.getString(Notification.EXTRA_TEXT),
+      )
+      // Nothing obliges the user to answer, so they can also start again.
+      waitUntil { it.status is ReleaseStatus.Available }
+      notification.contentIntent.send()
+      answer("Install")
+      waitForInstall("1.0.0")
+    }
+
+  @Test
+  fun refusesToSwapOneAppForAnother() =
+    runBlocking {
+      offer("1.1.0")
+      projects.add(reference).join()
+      // This was a different package.
+      projects.onInstalled(reference.project, installed("1.0.0")).join()
+      install()
+      val reason = waitForFailure()
+      assertTrue(reason, reason.startsWith("INSTALL_FAILED_INVALID_APK"))
+      assertEquals(installed("1.0.0"), project().installed)
+      assertEquals("", shell("pm list packages $PLAIN"))
+    }
+
+  @Test
+  fun saysWhenAnAppIsSignedBySomebodyElse() {
+    offer("1.0.0", "conflicting")
+    withAppOpen {
+      install()
+      answer("Install", "Update")
+      val reason = waitForFailure()
+      assertTrue(reason, reason.startsWith("INSTALL_FAILED_UPDATE_INCOMPATIBLE"))
+      assertNull(project().installed)
+    }
+  }
+
+  @Test
+  fun saysWhenThereIsNoRoom() =
+    runBlocking {
+      offer("1.0.0", size = 1L shl 50)
+      install()
+      val reason = waitForFailure()
+      assertTrue(reason, Regex("space|storage").containsMatchIn(reason))
+      assertNull(project().installed)
+    }
+
+  private companion object {
+    private const val PLAIN = "uk.aylett.packslip.fixture"
+    private const val TIMEOUT_MS = 60_000L
+  }
+}
