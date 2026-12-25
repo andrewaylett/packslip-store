@@ -23,8 +23,6 @@ sign for a project. Writing our own would be less code to ship, and more to get 
 
 - **sigstore-java does not claim to support Android.** `BundleVerifierOnDeviceTest` is what says that
   it works, so run it whenever that library changes.
-- **It calls a method that Android 12 and 13 do not have**, so `app/build.gradle.kts` rewrites the
-  call. That can go if `minSdk` reaches 34, or if the library stops calling `String.lines()`.
 - **It needs the real Bouncy Castle**, which `PackslipStoreApplication` swaps in for Android's.
 - **Sigstore's trusted root is a copy**, from
   [root-signing](https://github.com/sigstore/root-signing/blob/main/targets/trusted_root.json). It
@@ -87,8 +85,7 @@ packslip 1.12.2 and mise 2026.12.16.
 ## Accessibility
 
 - **`AccessibilityTest` looks at the rendered screen**, in light and dark, as Android Lint cannot
-  measure the contrast of what Compose draws. It needs Android 14, so only the job with a recent
-  Android runs it.
+  measure the contrast of what Compose draws.
 - **The Add button is never disabled**, as Material's disabled buttons are too faint to read. Pressing
   it with nothing to add explains what it wants.
 - **Contrast does not show that Android has changed our colours**, or not reliably. `ThemeTest`
@@ -115,8 +112,11 @@ packslip 1.12.2 and mise 2026.12.16.
 
 - **Nothing is installed until its manifest's signature has been verified.** Digests in an unverified
   manifest prove nothing.
-- **`minSdk` is 31.** Android 12 is the first version that lets an installer update an app without
-  asking, which is most of the point of a store.
+- **We honour the minimum version of Android that our libraries need**, rather than reimplementing
+  parts of them or overriding what they say.
+- **`minSdk` is 34**, as Sigstore's library calls `String.lines()`, which arrived in Android 14. The
+  library does not state a minimum. Without it we would need Android 12, the first version that lets
+  an installer update an app without asking.
 - **We do not design around Android's developer verification.** Apps from unregistered developers will
   need the user to enable Android's "advanced flow", and that is between them and Android.
 - **Backup is off** until we have decided what restoring a pinned signer to a new device means.

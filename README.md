@@ -6,7 +6,7 @@ An Android app store with no catalogue. You give it the name of a project that p
 project's app and keeps it up to date.
 
 It works: it installs and updates apps, itself included, on a Pixel 6 Pro with Android 17. It needs
-Android 12 or later. [AGENTS.md](AGENTS.md) explains the design.
+Android 14 or later. [AGENTS.md](AGENTS.md) explains the design.
 
 ## Using it
 
@@ -149,7 +149,7 @@ build.
 - Kotlin throughout, `ktlint_official` style, 2-space indent, 100-column lines, no wildcard imports.
 - Java 17 bytecode.
 - Jetpack Compose with Material 3.
-- `minSdk` 31, `compileSdk` and `targetSdk` 37.
+- `minSdk` 34, `compileSdk` and `targetSdk` 37.
 - Apache 2.0; licence headers are enforced by Spotless.
 
 ## Licence

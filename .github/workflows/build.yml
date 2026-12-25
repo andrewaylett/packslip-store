@@ -62,7 +62,6 @@ jobs:
     # Only the tests of what R8 is likely to break. The others need more of Compose than we ship.
     # Then use the app without the test runner, as those tests have to keep R8 away from our own code.
     # This is a recent Android, as new versions forbid things that old ones allowed.
-    # The accessibility checks need one, too, but not a minified app.
     - name: Test
       uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
       with:
@@ -71,7 +70,6 @@ jobs:
         arch: x86_64
         script: |
           ./gradlew :app:connectedReleaseAndroidTest -PtestMinified -Pandroid.testInstrumentationRunnerArguments.class=uk.aylett.packslip.store.BundleVerifierOnDeviceTest,uk.aylett.packslip.store.MainActivityTest
-          ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=uk.aylett.packslip.store.AccessibilityTest
           .github/use-release.sh
 
     - name: Show failures
@@ -110,7 +108,7 @@ jobs:
     - name: Test
       uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
       with:
-        api-level: 31
+        api-level: 34
         arch: x86_64
         # This runs the tests, and then reports what they covered.
         script: ./gradlew :app:createDebugAndroidTestCoverageReport

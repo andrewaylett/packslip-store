@@ -16,7 +16,6 @@
 package uk.aylett.packslip.store
 
 import android.Manifest
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -64,9 +63,7 @@ class MainActivity : ComponentActivity() {
 
   /** There is nothing to say about updates until there is something to update. */
   private fun install(reference: ProjectReference) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
+    askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
     (application as PackslipStoreApplication).trackedProjects.install(reference)
   }
 
