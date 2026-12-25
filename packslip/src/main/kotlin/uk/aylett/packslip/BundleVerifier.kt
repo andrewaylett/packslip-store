@@ -25,6 +25,7 @@ import dev.sigstore.trustroot.SigstoreTrustedRoot
 import org.bouncycastle.asn1.ASN1OctetString
 import org.bouncycastle.asn1.ASN1UTF8String
 import java.io.StringReader
+import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import java.time.Instant
 
@@ -43,10 +44,21 @@ public data class VerifiedRelease(
   val signedAt: Instant,
 )
 
+/** A release list that really was signed by whoever it says. */
+public data class VerifiedList(
+  val list: ReleaseList,
+  /** The forge's ID for the repository whose workflow signed the list, if that is what signed it. */
+  val repositoryId: String?,
+)
+
+/** Who vouches for GitHub's workflows. */
+internal const val GITHUB_ISSUER = "https://token.actions.githubusercontent.com"
+
 /**
- * Checks that a release's bundle was signed by the project that it claims to be from.
+ * Checks who signed a bundle, and that they may sign for the project that it claims to be from.
  *
- * Only projects on GitHub can be verified so far, as only they tell us who should have signed.
+ * The name of a project on GitHub tells us who that is. A project on its own domain instead has a
+ * list of its releases there, and we have to take the list's word for it.
  *
  * See <https://packslip.dev/release/v1/#rule-2-verify-the-bundle-and-downloaded-files>.
  */
@@ -77,24 +89,10 @@ public class BundleVerifier private constructor(
     accepted: AcceptedRelease? = null,
   ): VerifiedRelease {
     if (project.repository == null) {
-      refuse("Only projects on GitHub can be verified, and $project is not")
+      refuse("Only a list of its releases can say who signs for $project")
     }
-    val (parsed, statement) = read(bundle)
-    try {
-      val digest =
-        statement.digests.values
-          .first()
-          .hexToByteArray()
-      verifier().verify(digest, parsed, VerificationOptions.empty())
-    } catch (e: KeylessVerificationException) {
-      // It may be good after all, if it was made with a key that we have not heard of.
-      val excuse =
-        refreshFailure()?.let { " (we could not refresh Sigstore's keys: ${it.message ?: it})" }
-      throw VerificationException("The signature is not valid: ${e.message}${excuse.orEmpty()}", e)
-    }
-
-    val certificate = parsed.certPath.certificates.first() as X509Certificate
-    checkSigner(certificate, statement.identity)
+    val (parsed, statement) = read(bundle, ReleaseStatement::parse)
+    val certificate = checkSignature(parsed, statement.digests.values.first(), statement.identity)
     val signed =
       statement.project.repository ?: refuse("The release is of ${statement.project}, not $project")
     checkRepository(certificate, signed)
@@ -103,15 +101,64 @@ public class BundleVerifier private constructor(
     return VerifiedRelease(statement, repositoryId, signedAt(parsed))
   }
 
+  /**
+   * This says that the list is genuine, and not that it is current or that its signer is to be
+   * trusted: [AcceptedList] has more to say about that.
+   *
+   * @param bundle what is at [ProjectName.releaseListUrl], and nowhere else. Unless we have seen the
+   *   project before, coming from there is the only sign that whoever signed this had any right to.
+   * @throws VerificationException if [bundle] is not a release list of [project]
+   */
+  internal fun verifyList(
+    bundle: String,
+    project: ProjectName,
+  ): VerifiedList {
+    if (project.releaseListUrl == null) refuse("$project is not on a domain of its own")
+    val (parsed, list) = read(bundle, ReleaseList::parse)
+    val certificate = checkSignature(parsed, list.anyDigest, list.identity)
+    if (list.project != project) refuse("The list is of ${list.project}, not of $project")
+    return VerifiedList(list, certificate.text(REPOSITORY_ID))
+  }
+
+  /**
+   * As [verify], but for a release of a project on its own domain.
+   *
+   * Any signer will do, because the list vouches for the exact bundle. It is for
+   * [AcceptedRelease.changesIn] to notice if that is not who signed the last release.
+   */
+  internal fun verifyListed(
+    bundle: ByteArray,
+    listed: ListedRelease,
+    list: VerifiedList,
+  ): VerifiedRelease {
+    require(listed in list.list.releases) { "${listed.version} is from another list" }
+    val digest = MessageDigest.getInstance("SHA-256").digest(bundle).toHexString()
+    if (digest != listed.bundleDigest) {
+      refuse("What is at ${listed.bundleUrl} is not what the list of releases describes")
+    }
+    val (parsed, statement) = read(bundle.decodeToString(), ReleaseStatement::parse)
+    val certificate = checkSignature(parsed, statement.digests.values.first(), statement.identity)
+    if (statement.project != list.list.project) {
+      refuse("The release is of ${statement.project}, not of ${list.list.project}")
+    }
+    if (statement.version != listed.version) {
+      refuse("The release listed as ${listed.version} is really ${statement.version}")
+    }
+    return VerifiedRelease(statement, certificate.text(REPOSITORY_ID), signedAt(parsed))
+  }
+
   /** Which project a bundle says it is for, or null if it does not say. This proves nothing. */
   internal fun claimedProject(bundle: String): ProjectName? =
     try {
-      read(bundle).second.project
+      read(bundle, ReleaseStatement::parse).second.project
     } catch (_: VerificationException) {
       null
     }
 
-  private fun read(bundle: String): Pair<Bundle, ReleaseStatement> {
+  private fun <T> read(
+    bundle: String,
+    parse: (String) -> T,
+  ): Pair<Bundle, T> {
     val parsed =
       try {
         Bundle.from(StringReader(bundle))
@@ -124,11 +171,11 @@ public class BundleVerifier private constructor(
     // statement before we can trust it. Nothing else may happen to it until it is verified.
     val statement =
       try {
-        ReleaseStatement.parse(envelope.payload.decodeToString(throwOnInvalidSequence = true))
+        parse(envelope.payload.decodeToString(throwOnInvalidSequence = true))
       } catch (e: InvalidStatementException) {
-        throw VerificationException("The release's statement is not valid: ${e.message}", e)
+        throw VerificationException("The signed statement is not valid: ${e.message}", e)
       } catch (e: CharacterCodingException) {
-        throw VerificationException("The release's statement is not text", e)
+        throw VerificationException("The signed statement is not text", e)
       }
     return parsed to statement
   }
@@ -148,6 +195,28 @@ public class BundleVerifier private constructor(
           .genTime
           .toInstant()
       }.min()
+  }
+
+  /** @return the certificate of whoever signed [bundle] */
+  private fun checkSignature(
+    bundle: Bundle,
+    digest: String,
+    claimed: SignerIdentity,
+  ): X509Certificate {
+    if (claimed.scheme == SignerIdentity.Scheme.KEY) {
+      refuse("This is signed with the publisher's own key, which we cannot check yet")
+    }
+    try {
+      verifier().verify(digest.hexToByteArray(), bundle, VerificationOptions.empty())
+    } catch (e: KeylessVerificationException) {
+      // It may be good after all, if it was made with a key that we have not heard of.
+      val excuse =
+        refreshFailure()?.let { " (we could not refresh Sigstore's keys: ${it.message ?: it})" }
+      throw VerificationException("The signature is not valid: ${e.message}${excuse.orEmpty()}", e)
+    }
+    val certificate = bundle.certPath.certificates.first() as X509Certificate
+    checkSigner(certificate, claimed)
+    return certificate
   }
 
   /** The statement has to be honest about who signed it. */
@@ -199,8 +268,6 @@ public class BundleVerifier private constructor(
   private fun refuse(message: String): Nothing = throw VerificationException(message)
 
   public companion object {
-    private const val GITHUB_ISSUER = "https://token.actions.githubusercontent.com"
-
     // https://github.com/sigstore/fulcio/blob/main/docs/oid-info.md
     private const val ISSUER = "1.3.6.1.4.1.57264.1.8"
     private const val REPOSITORY_URL = "1.3.6.1.4.1.57264.1.12"

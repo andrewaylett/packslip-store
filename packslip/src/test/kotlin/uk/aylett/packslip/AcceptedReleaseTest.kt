@@ -16,6 +16,7 @@
 package uk.aylett.packslip
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
@@ -45,9 +46,11 @@ class AcceptedReleaseTest {
     pinWorkflow: Boolean = true,
     isRepackaged: Boolean = false,
     repositoryId: String? = "1",
+    project: String = "owner/repo",
+    owner: String = "owner",
   ) = VerifiedRelease(
     ReleaseStatement(
-      project = ProjectName.parse("owner/repo"),
+      project = ProjectName.parse(project),
       version = Version.parse("1.0.0")!!,
       publishedAt = Instant.EPOCH,
       tag = null,
@@ -57,7 +60,7 @@ class AcceptedReleaseTest {
       identity =
         SignerIdentity(
           SignerIdentity.Scheme.KEYLESS,
-          "https://github.com/owner/repo/.github/workflows/$workflow",
+          "https://github.com/$owner/repo/.github/workflows/$workflow",
           "https://token.actions.githubusercontent.com",
           pinWorkflow,
         ),
@@ -124,8 +127,27 @@ class AcceptedReleaseTest {
   }
 
   @Test
+  fun `goes only by who signed before if the project is on its own domain`() {
+    val signed = release(apk, project = "example.com")
+    val renamed = release(apk, project = "example.com", owner = "other")
+    val recreated = release(apk, project = "example.com", repositoryId = "2")
+    assertEquals(emptySet<TrustChange>(), changes(signed, signed))
+    assertEquals(setOf(TrustChange.SIGNER), changes(signed, renamed))
+    assertEquals(setOf(TrustChange.SIGNER), changes(signed, recreated))
+  }
+
+  @Test
+  fun `can load what was saved when only GitHub was supported`() {
+    val json = AcceptedRelease(last).toJson()
+    val issuer = "\"issuer\":\"https://token.actions.githubusercontent.com\","
+    assertTrue(issuer in json)
+    assertEquals(AcceptedRelease(last), AcceptedRelease.fromJson(json.replace(issuer, "")))
+  }
+
+  @Test
   fun `can be saved`() {
-    for (release in listOf(last, release(apk, repositoryId = null), release())) {
+    val onDomain = release(apk, project = "example.com")
+    for (release in listOf(last, release(apk, repositoryId = null), release(), onDomain)) {
       val accepted = AcceptedRelease(release)
       assertEquals(accepted, AcceptedRelease.fromJson(accepted.toJson()))
     }

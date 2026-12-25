@@ -48,6 +48,17 @@ public value class ProjectName private constructor(
           .ifEmpty { null }
       }
 
+  /**
+   * Where a project on its own domain publishes its [ReleaseList], or null if this is on a forge. A
+   * forge decides who may sign for its projects, and does not serve their lists here.
+   */
+  internal val releaseListUrl: String?
+    get() {
+      val host = value.substringBefore('/')
+      if (host in FORGES) return null
+      return "https://$host/.well-known/packslip${value.drop(host.length)}.json"
+    }
+
   /** Not equality, as GitHub ignores the case of a repository's name. */
   public fun isSameAs(other: ProjectName): Boolean {
     val ours = repository ?: return this == other
@@ -61,6 +72,7 @@ public value class ProjectName private constructor(
 
   public companion object {
     private const val GITHUB = "github.com"
+    private val FORGES = setOf(GITHUB, "gitlab.com")
     private val LABEL = Regex("[a-z0-9]([a-z0-9-]*[a-z0-9])?")
     private val SEGMENT = Regex("[A-Za-z0-9._~-]+")
 

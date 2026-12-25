@@ -37,8 +37,13 @@ sign for a project. Writing our own would be less code to ship, and more to get 
 - **What we remember is the last release that was accepted**, meaning installed. A release that is
   signed differently, or says less about how it was built, needs the user to approve it.
 - **A repository is its ID, not its name.** The name can be taken by somebody else after a rename.
-- **Only GitHub projects can be verified.** Any other project needs its public key, which the user
-  would have to supply.
+- **A project on its own domain can be signed by anybody**, as its name does not say who should. We
+  trust whoever signed the list that its domain serves, and the releases whose digests are in that
+  list, and from then on notice if either signer changes. The user is shown who signed the first
+  release, as that is the only chance to spot an impostor.
+- **A signer's ID only means something beside its issuer**, as GitHub and GitLab each count from 1.
+- **Projects that sign with a key of their own are refused.** The user would have to supply the public
+  key, and sigstore-java only verifies keyless signatures.
 
 ## Finding releases
 

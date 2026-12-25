@@ -40,4 +40,5 @@
   <string name="workflow_unpinned">Any workflow in the project’s repository will be able to sign future versions.</string>
   <string name="repackaged">This was described by somebody other than its publisher.</string>
   <string name="provenance_dropped">This says less than the last version about how it was built.</string>
+  <string name="list_signer_changed">The project’s list of releases is not signed as it was before.</string>
 </resources>
