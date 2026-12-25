@@ -118,6 +118,7 @@ jobs:
         KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
       run: |
+        set -o pipefail
         tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1)
         keystore=$RUNNER_TEMP/release.p12
         trap 'rm -f "$keystore"' EXIT
