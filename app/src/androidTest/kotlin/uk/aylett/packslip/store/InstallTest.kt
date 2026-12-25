@@ -19,6 +19,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -305,6 +306,22 @@ class InstallTest {
       val reason = waitForFailure()
       assertTrue(reason, Regex("space|storage").containsMatchIn(reason))
       assertNull(project().installed)
+    }
+
+  /** Android calls this aborted too. We cannot make it happen, so this says what Android would. */
+  @Test
+  fun doesNotBlameTheUserForWhatAndroidRefuses() =
+    runBlocking {
+      offer("1.0.0")
+      projects.add(reference).join()
+      val message = "INSTALL_FAILED_VERIFICATION_FAILURE: the developer is not verified"
+      context.sendBroadcast(
+        Intent(context, InstallReceiver::class.java)
+          .putExtra(InstallReceiver.EXTRA_PROJECT, reference.project.value)
+          .putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE_ABORTED)
+          .putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, message),
+      )
+      assertEquals(message, waitForFailure())
     }
 
   private companion object {
