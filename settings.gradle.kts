@@ -22,3 +22,4 @@ rootProject.name = "packslip-store"
 
 include(":packslip")
 include(":app")
+include(":fixture")

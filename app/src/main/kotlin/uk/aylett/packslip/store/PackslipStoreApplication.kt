@@ -29,8 +29,9 @@ import java.io.File
 import java.security.Security
 
 class PackslipStoreApplication : Application() {
+  /** Only the tests replace this. */
   lateinit var trackedProjects: TrackedProjects
-    private set
+    internal set
   lateinit var notifications: Notifications
     private set
 

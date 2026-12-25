@@ -10,6 +10,7 @@ names a project, and the project's own signed manifest says what to install.
   can run without an emulator. They are copied into its test resources. If one disagrees with
   us, we are wrong.
 - `:app` is everything that needs Android.
+- `:fixture` builds empty apps, for `InstallTest` to install on a device. We do not release them.
 
 Everything in a statement is checked, including the parts that we do not use, so that we refuse
 exactly what other consumers refuse. A valid statement is still not a genuine one: that depends on
