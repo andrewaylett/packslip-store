@@ -18,6 +18,7 @@ package uk.aylett.packslip.store
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,6 +26,7 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider
 import uk.aylett.packslip.BundleVerifier
 import uk.aylett.packslip.HttpFetcher
 import uk.aylett.packslip.ReleaseFinder
+import uk.aylett.packslip.SigstoreKeys
 import java.io.File
 import java.security.Security
 
@@ -40,8 +42,14 @@ class PackslipStoreApplication : Application() {
     replaceBouncyCastle()
     notifications = Notifications(this)
     val fetcher = HttpFetcher()
-    // Reading Sigstore's trusted root is slow, so wait until we need it.
-    val finder by lazy { ReleaseFinder(fetcher, BundleVerifier.create()) }
+    // Reading Sigstore's keys is slow, so wait until we need them.
+    val finder by lazy {
+      val keys =
+        SigstoreKeys(File(filesDir, "sigstore-keys")) {
+          Log.w("SigstoreKeys", "Could not refresh Sigstore's keys", it)
+        }
+      ReleaseFinder(fetcher, BundleVerifier(keys))
+    }
     trackedProjects =
       TrackedProjects(
         store = TrackedProjectStore(File(filesDir, "tracked-projects")),

@@ -13,7 +13,7 @@ android {
   enableKotlin = false
 
   defaultConfig {
-    minSdk = 31
+    minSdk = 34
     // Android only lets us update an app without asking if this is recent.
     targetSdk = 37
     versionCode = 1

@@ -15,7 +15,6 @@
  */
 package uk.aylett.packslip
 
-import java.io.ByteArrayOutputStream
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
@@ -35,14 +34,8 @@ public fun interface Fetcher {
 private const val MAX_BYTES = 32 * 1024 * 1024
 
 internal fun Fetcher.fetch(url: String): ByteArray? =
-  open(url)?.use { input ->
-    // InputStream.readNBytes would do, but Android 12 does not have it.
-    val content = ByteArrayOutputStream()
-    input.forEachChunk { buffer, count ->
-      content.write(buffer, 0, count)
-      if (content.size() > MAX_BYTES) throw IOException("$url is too big")
-    }
-    content.toByteArray()
+  open(url)?.use { it.readNBytes(MAX_BYTES + 1) }?.also {
+    if (it.size > MAX_BYTES) throw IOException("$url is too big")
   }
 
 internal inline fun InputStream.forEachChunk(action: (ByteArray, Int) -> Unit) {

@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+
 plugins {
   jacoco
   alias(libs.plugins.kotlin.jvm)
@@ -34,6 +36,8 @@ dependencies {
 
 tasks.test {
   useJUnitPlatform()
+  // Otherwise the details are only in a file on the runner.
+  testLogging.exceptionFormat = TestExceptionFormat.FULL
 }
 
 jacoco {

@@ -15,6 +15,8 @@
  */
 package uk.aylett.packslip.store
 
+import android.app.ActivityOptions
+import android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
@@ -251,7 +253,13 @@ class InstallTest {
       )
       // Nothing obliges the user to answer, so they can also start again.
       waitUntil { it.status is ReleaseStatus.Available }
-      notification.contentIntent.send()
+      // Unlike Android's own notifications, we have to say that this may open something.
+      notification.contentIntent.send(
+        ActivityOptions
+          .makeBasic()
+          .setPendingIntentBackgroundActivityStartMode(MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+          .toBundle(),
+      )
       answer("Install")
       waitForInstall("1.0.0")
     }

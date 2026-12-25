@@ -6,6 +6,11 @@
 -keep class * extends com.google.protobuf.GeneratedMessage$Builder { *; }
 -keep class * implements com.google.protobuf.ProtocolMessageEnum { *; }
 
+# Its HTTP client finds the fields for headers by their annotations and generic types, and their
+# setters by name.
+-keepattributes RuntimeVisibleAnnotations,Signature
+-keep class com.google.api.client.http.HttpHeaders { *; }
+
 # Parts of its dependencies that do not exist on Android, or that :packslip leaves out because they
 # are only used for signing.
 -dontwarn com.google.api.client.auth.**

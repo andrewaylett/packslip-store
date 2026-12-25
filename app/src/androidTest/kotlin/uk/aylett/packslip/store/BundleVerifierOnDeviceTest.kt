@@ -18,11 +18,16 @@ package uk.aylett.packslip.store
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import uk.aylett.packslip.BundleVerifier
 import uk.aylett.packslip.ProjectName
+import uk.aylett.packslip.SigstoreKeys
 import uk.aylett.packslip.VerificationException
+import java.io.File
 
 /**
  * `:packslip` tests the rules. This is here because Android's cryptography is not the JVM's, and
@@ -30,6 +35,8 @@ import uk.aylett.packslip.VerificationException
  */
 @RunWith(AndroidJUnit4::class)
 class BundleVerifierOnDeviceTest {
+  @get:Rule val folder = TemporaryFolder()
+
   private val bundle =
     checkNotNull(javaClass.getResource("/bundles/hk-2.8.0.sigstore.json")).readText()
 
@@ -44,5 +51,20 @@ class BundleVerifierOnDeviceTest {
     assertThrows(VerificationException::class.java) {
       BundleVerifier.create().verify(bundle, ProjectName.parse("jdx/mise"))
     }
+  }
+
+  /** Asks the real Sigstore, as nothing else shows that we can read what it publishes. */
+  @Test
+  fun refreshesSigstoresKeys() {
+    val file = File(folder.root, "targets/trusted_root.json")
+    val failures = mutableListOf<Exception>()
+    // The emulator's network is not always ready.
+    for (attempt in 1..3) {
+      val keys = SigstoreKeys(folder.root, failures::add)
+      BundleVerifier(keys).verify(bundle, ProjectName.parse("jdx/hk"))
+      if (file.exists()) break
+      Thread.sleep(10_000)
+    }
+    assertTrue(failures.joinToString { it.stackTraceToString() }, file.exists())
   }
 }

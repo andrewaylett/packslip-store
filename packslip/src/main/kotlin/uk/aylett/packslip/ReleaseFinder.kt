@@ -63,6 +63,8 @@ public class ReleaseFinder(
     val repository =
       project.repository
         ?: throw DiscoveryException("Only projects on GitHub can be found, and $project is not")
+    // First, so that we hear about new keys even while GitHub is refusing to answer us.
+    verifier.refreshKeys()
     refuseReleaseList(project, repository)
 
     // Asking for the recommended release alone saves us from listing the rest, which matters as

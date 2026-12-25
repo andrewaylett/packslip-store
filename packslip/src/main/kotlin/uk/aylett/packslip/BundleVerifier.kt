@@ -17,7 +17,6 @@ package uk.aylett.packslip
 
 import dev.sigstore.KeylessVerificationException
 import dev.sigstore.KeylessVerifier
-import dev.sigstore.TrustedRootProvider
 import dev.sigstore.VerificationOptions
 import dev.sigstore.bundle.Bundle
 import dev.sigstore.bundle.BundleParseException
@@ -45,10 +44,16 @@ public data class VerifiedRelease(
  * See <https://packslip.dev/release/v1/#rule-2-verify-the-bundle-and-downloaded-files>.
  */
 public class BundleVerifier private constructor(
-  trustedRoot: SigstoreTrustedRoot,
+  private val verifier: () -> KeylessVerifier,
+  private val refreshFailure: () -> Exception?,
 ) {
-  private val verifier =
-    KeylessVerifier.builder().trustedRootProvider(TrustedRootProvider { trustedRoot }).build()
+  /** Trusts Sigstore's public instance, with its latest keys. */
+  public constructor(keys: SigstoreKeys) : this(keys::verifier, keys::failure)
+
+  /** Fetches Sigstore's latest keys, if it is time to. [verify] would, but may never be reached. */
+  internal fun refreshKeys() {
+    verifier()
+  }
 
   /**
    * This says nothing about any files that the release lists: compare them with the statement's
@@ -73,9 +78,12 @@ public class BundleVerifier private constructor(
         statement.digests.values
           .first()
           .hexToByteArray()
-      verifier.verify(digest, parsed, VerificationOptions.empty())
+      verifier().verify(digest, parsed, VerificationOptions.empty())
     } catch (e: KeylessVerificationException) {
-      throw VerificationException("The signature is not valid: ${e.message}", e)
+      // It may be good after all, if it was made with a key that we have not heard of.
+      val excuse =
+        refreshFailure()?.let { " (we could not refresh Sigstore's keys: ${it.message ?: it})" }
+      throw VerificationException("The signature is not valid: ${e.message}${excuse.orEmpty()}", e)
     }
 
     val certificate = parsed.certPath.certificates.first() as X509Certificate
@@ -174,14 +182,11 @@ public class BundleVerifier private constructor(
     private const val REPOSITORY_URL = "1.3.6.1.4.1.57264.1.12"
     private const val REPOSITORY_ID = "1.3.6.1.4.1.57264.1.15"
 
-    // Not relative to this class, as R8 moves the class to another package but leaves the file.
-    private const val TRUSTED_ROOT = "/uk/aylett/packslip/trusted_root.json"
-
     /** Trusts Sigstore's public instance, as it was when this was built. */
     public fun create(): BundleVerifier {
-      val root = BundleVerifier::class.java.getResourceAsStream(TRUSTED_ROOT)
-      checkNotNull(root) { "This app was built without Sigstore's keys, so cannot verify anything" }
-      return root.use { BundleVerifier(SigstoreTrustedRoot.from(it)) }
+      val keys = SigstoreTrustedRoot.from(SigstoreKeys.bundledKeys().byteInputStream())
+      val verifier = SigstoreKeys.verifierFor(keys)
+      return BundleVerifier({ verifier }, { null })
     }
   }
 }
