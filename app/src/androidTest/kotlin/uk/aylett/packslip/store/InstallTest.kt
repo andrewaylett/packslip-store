@@ -88,8 +88,9 @@ class InstallTest {
         onApprovalNeeded = {},
         onUpdateFailed = application.notifications::sayFailed,
         correctCase = { it },
-        findRelease = { _, _, _ -> FoundRelease(offered) },
-        findAmong = { _, _, _, _ -> null },
+        findList = { _, _ -> null },
+        findRelease = { _, _, _, _ -> FoundRelease(offered) },
+        findAmong = { _, _, _, _, _ -> null },
         now = { now },
       )
     application.trackedProjects = projects

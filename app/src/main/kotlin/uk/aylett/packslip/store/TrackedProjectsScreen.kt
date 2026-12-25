@@ -52,6 +52,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import uk.aylett.packslip.InvalidReferenceException
+import uk.aylett.packslip.ListedRelease
 import uk.aylett.packslip.ProjectReference
 import uk.aylett.packslip.TrustChange
 import uk.aylett.packslip.store.ui.theme.PackslipStoreTheme
@@ -204,6 +205,9 @@ private fun TrackedProjectRow(
     project.installed?.let {
       Text(stringResource(R.string.installed_version, it.version.toString()))
     }
+    project.withdrawal?.let {
+      Text(withdrawalText(it), color = MaterialTheme.colorScheme.error)
+    }
     Status(project.status)
     Row {
       when (val status = project.status) {
@@ -222,6 +226,12 @@ private fun TrackedProjectRow(
       ProjectButton(R.string.remove, name, onRemove)
     }
   }
+}
+
+@Composable
+private fun withdrawalText(withdrawal: ListedRelease): String {
+  val reason = withdrawal.withdrawalReason ?: return stringResource(R.string.withdrawn)
+  return stringResource(R.string.withdrawn_because, reason)
 }
 
 /** Every project has the same buttons, so a screen reader has to say which one this is for. */
@@ -257,6 +267,7 @@ private fun Status(status: ReleaseStatus) {
         Text(stringResource(R.string.recent, timeSince(status.release.signedAt)))
       }
       status.skippedRecommendation?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+      status.newSigner?.let { Text(stringResource(R.string.new_signer, it)) }
       status.changes.forEach {
         Text(stringResource(it.explanation), color = MaterialTheme.colorScheme.error)
       }
@@ -311,7 +322,7 @@ private fun TrackedProjectsScreenPreview() {
           ),
           TrackedProject(
             ProjectReference.parse("example.com"),
-            status = ReleaseStatus.Failed("Only projects on GitHub can be found"),
+            status = ReleaseStatus.Failed("example.com does not publish a list of its releases"),
           ),
         ),
       onAdd = {},

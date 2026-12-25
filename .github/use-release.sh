@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the app as we release it, except for its key and version, and checks on the device that adb
-# is connected to that it opens, that it can find and verify our own latest release, and that it
-# refreshes Sigstore's keys.
+# is connected to that it opens, that it can find and verify our own latest release, that it
+# refreshes Sigstore's keys, and that it can read the releases of a project that is not on GitHub.
 set -euo pipefail
 
 package=uk.aylett.packslip.store
@@ -67,11 +67,35 @@ check_keys() {
   exit 1
 }
 
-tap 'class="android.widget.EditText"'
-sleep 2
-adb shell input text aylett/packslip-store
-sleep 2
-tap 'text="Add"'
+add() {
+  tap 'class="android.widget.EditText"'
+  sleep 2
+  adb shell input text "$1"
+  sleep 2
+  tap 'text="Add"'
+}
+
+# Packslip has no app, but ours has to verify its list and its releases to find that out.
+check_domain() {
+  add packslip.dev
+  for _ in {1..30}; do
+    sleep 3
+    screen > "$work/screen"
+    if grep -qE 'text="[^"]*releases? of packslip:packslip.dev has anything' "$work/screen"; then
+      echo "The app read and verified Packslip's own releases."
+      return
+    fi
+    if grep -qE 'text="(Failed to connect|Unable to resolve host|https:[^"]* answered with 5)' "$work/screen"; then
+      tap 'text="Check again"'
+    fi
+  done
+  cat "$work/screen"
+  check_open
+  echo "::error::The app that we would release cannot read the releases of a project on a domain."
+  exit 1
+}
+
+add aylett/packslip-store
 
 for _ in {1..20}; do
   sleep 3
@@ -79,12 +103,14 @@ for _ in {1..20}; do
   if grep -qE 'text="Version [^"]* is available"' "$work/screen"; then
     echo "The app found and verified our latest release."
     check_keys
+    check_domain
     exit 0
   fi
   # GitHub limits anonymous requests by address, and its runners share theirs.
   if grep -q 'text="GitHub will not answer' "$work/screen"; then
     echo "::warning::GitHub is refusing requests, so we could not check that the app finds releases."
     check_keys
+    check_domain
     exit 0
   fi
   # The emulator's network is not always ready, and nor is GitHub. A real fault will still be there

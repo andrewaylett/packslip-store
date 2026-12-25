@@ -28,14 +28,17 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import uk.aylett.packslip.AcceptedList
 import uk.aylett.packslip.AcceptedRelease
 import uk.aylett.packslip.Artifact
 import uk.aylett.packslip.FoundRelease
+import uk.aylett.packslip.ListedRelease
 import uk.aylett.packslip.ProjectName
 import uk.aylett.packslip.ProjectReference
 import uk.aylett.packslip.ReleaseStatement
 import uk.aylett.packslip.Selection
 import uk.aylett.packslip.TrustChange
+import uk.aylett.packslip.VerifiedList
 import uk.aylett.packslip.VerifiedRelease
 import uk.aylett.packslip.Version
 import uk.aylett.packslip.selectApk
@@ -50,6 +53,10 @@ data class TrackedProject(
   val seen: List<Sighting> = emptyList(),
   /** What was wrong when we last told the user that an automatic update had failed. */
   val reportedFailure: String? = null,
+  /** The last list of releases that we trusted, if the project has to have one. */
+  val acceptedList: AcceptedList? = null,
+  /** What the project's list says about the installed version, if it has been withdrawn. */
+  val withdrawal: ListedRelease? = null,
 )
 
 sealed interface ReleaseStatus {
@@ -64,6 +71,10 @@ sealed interface ReleaseStatus {
     val skippedRecommendation: String?,
     /** What the user has to approve before we may install it. */
     val changes: Set<TrustChange>,
+    /** The list that describes the release, if it came from one. */
+    val list: VerifiedList? = null,
+    /** Who signed it, if the user has not accepted them before and the project's name is no guide. */
+    val newSigner: String? = null,
   ) : ReleaseStatus {
     val sha256: String
       get() = release.statement.digests.getValue(apk.name)
@@ -95,6 +106,8 @@ sealed interface ReleaseStatus {
  * This belongs to the process and not to a screen, as installing and updating carry on without one.
  *
  * @param correctCase spells a project's name as its owner does. It may fail.
+ * @param findList finds the project's list of releases, if it has to have one, given the last one
+ *   accepted
  * @param findRelease finds the latest release that this device can use, given the last one accepted
  * @param findAmong finds the newest release that this device can use out of the versions given
  * @param installApk hands over an APK, after which [onInstalled] or [onNotInstalled] is called
@@ -112,12 +125,18 @@ class TrackedProjects(
   private val onApprovalNeeded: (ProjectName) -> Unit,
   private val onUpdateFailed: (ProjectName, String) -> Unit,
   private val correctCase: (ProjectName) -> ProjectName,
-  private val findRelease:
-    (ProjectReference, AcceptedRelease?, (ReleaseStatement) -> Boolean) -> FoundRelease,
+  private val findList: (ProjectName, AcceptedList?) -> VerifiedList?,
+  private val findRelease: (
+    ProjectReference,
+    AcceptedRelease?,
+    VerifiedList?,
+    (ReleaseStatement) -> Boolean,
+  ) -> FoundRelease,
   private val findAmong: (
     Set<Version>,
     ProjectReference,
     AcceptedRelease?,
+    VerifiedList?,
     (ReleaseStatement) -> Boolean,
   ) -> VerifiedRelease?,
   private val now: () -> Instant = Instant::now,
@@ -134,9 +153,9 @@ class TrackedProjects(
     val adding =
       change { projects ->
         val (same, others) = projects.partition { it.isFor(reference.project) }
+        val known = same.firstOrNull() ?: TrackedProject(reference)
         // This stops anything else from checking it before we have corrected its name.
-        val old = same.firstOrNull() ?: TrackedProject(reference)
-        others + old.copy(reference = reference, status = ReleaseStatus.Checking)
+        others + known.copy(reference = reference, status = ReleaseStatus.Checking)
       }
     return scope.launch {
       adding.join()
@@ -191,6 +210,28 @@ class TrackedProjects(
         }.join()
       } else {
         setStatus(reference, status)
+      }
+    }
+
+  /**
+   * Accepts a list even if nothing is installed from it, or somebody could show us an older one that
+   * still has a release which has since been withdrawn.
+   */
+  private fun remember(
+    reference: ProjectReference,
+    list: VerifiedList,
+  ): Job =
+    change { projects ->
+      projects.map { project ->
+        if (project.reference == reference) {
+          val installed = project.installed?.version
+          project.copy(
+            acceptedList = AcceptedList(list),
+            withdrawal = list.list.releases.find { it.isWithdrawn && it.version == installed },
+          )
+        } else {
+          project
+        }
       }
     }
 
@@ -316,6 +357,7 @@ class TrackedProjects(
       val project = find(reference) ?: return@launch
       val available = project.status as? ReleaseStatus.Available ?: return@launch
       setStatus(reference, ReleaseStatus.Installing(available))
+      available.list?.let { remember(reference, it).join() }
       val request =
         InstallRequest(
           reference.project,
@@ -356,16 +398,17 @@ class TrackedProjects(
     app: InstalledApp,
   ): Job =
     change { projects ->
-      projects.map {
-        if (it.isFor(name)) {
-          it.copy(
+      projects.map { project ->
+        if (project.isFor(name)) {
+          project.copy(
             installed = app,
             reportedFailure = null,
             status = ReleaseStatus.UpToDate,
-            seen = it.seen.filter { sighting -> sighting.version > app.version },
+            seen = project.seen.filter { it.version > app.version },
+            withdrawal = null,
           )
         } else {
-          it
+          project
         }
       }
     }
@@ -405,10 +448,14 @@ class TrackedProjects(
     }
   }
 
-  private fun findStatus(project: TrackedProject): ReleaseStatus =
+  private suspend fun findStatus(project: TrackedProject): ReleaseStatus =
     try {
       val installed = project.installed
-      val found = findRelease(project.reference, installed?.accepted, ::isUsable)
+      val list = findList(project.reference.project, project.acceptedList)
+      if (list != null && project.listChangesIn(list).isEmpty()) {
+        remember(project.reference, list).join()
+      }
+      val found = findRelease(project.reference, installed?.accepted, list, ::isUsable)
       // This includes older versions, which a project may go back to recommending. Android would
       // refuse to install one over a newer one.
       if (
@@ -418,7 +465,7 @@ class TrackedProjects(
       ) {
         ReleaseStatus.UpToDate
       } else {
-        statusOf(found.release, installed, found.skippedRecommendation)
+        statusOf(project, found.release, list, found.skippedRecommendation)
       }
     } catch (e: Exception) {
       failure(e)
@@ -442,6 +489,7 @@ class TrackedProjects(
         older.map(Sighting::version).toSet(),
         project.reference,
         installed.accepted,
+        latest.list,
       ) { statement ->
         val selection = statement.selectApk()
         selection is Selection.Selected &&
@@ -449,15 +497,16 @@ class TrackedProjects(
             it.version == statement.version &&
               it.sha256 == statement.digests[selection.artifact.name]
           }
-      }?.let { statusOf(it, installed, skippedRecommendation = null) }
+      }?.let { statusOf(project, it, latest.list, skippedRecommendation = null) }
     } catch (e: Exception) {
       failure(e)
     }
   }
 
   private fun statusOf(
+    project: TrackedProject,
     release: VerifiedRelease,
-    installed: InstalledApp?,
+    list: VerifiedList?,
     skippedRecommendation: String?,
   ): ReleaseStatus =
     when (val selection = release.statement.selectApk()) {
@@ -466,7 +515,11 @@ class TrackedProjects(
           release,
           selection.artifact,
           skippedRecommendation,
-          installed?.accepted?.changesIn(release).orEmpty(),
+          project.changesIn(release) + project.listChangesIn(list),
+          list,
+          newSigner =
+            release.statement.identity.keyId
+              .takeIf { list != null && project.installed == null },
         )
       }
 
@@ -477,6 +530,12 @@ class TrackedProjects(
         )
       }
     }
+
+  private fun TrackedProject.changesIn(release: VerifiedRelease) =
+    installed?.accepted?.changesIn(release).orEmpty()
+
+  private fun TrackedProject.listChangesIn(list: VerifiedList?) =
+    list?.let { acceptedList?.changesIn(it) }.orEmpty()
 
   private fun isUsable(statement: ReleaseStatement) = statement.selectApk() != Selection.NoMatch
 

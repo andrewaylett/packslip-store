@@ -18,6 +18,7 @@ package uk.aylett.packslip.store
 import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
+import uk.aylett.packslip.AcceptedList
 import uk.aylett.packslip.AcceptedRelease
 import uk.aylett.packslip.ProjectReference
 import uk.aylett.packslip.Version
@@ -71,6 +72,7 @@ class TrackedProjectStore(
             List(seen.length()) { Sighting.fromJson(seen.getJSONObject(it)) }
           } ?: emptyList(),
         reportedFailure = project.optString("reportedFailure").ifEmpty { null },
+        acceptedList = project.optJSONObject("list")?.let { AcceptedList.fromJson(it.toString()) },
       )
     }
   }
@@ -83,7 +85,8 @@ class TrackedProjectStore(
           .put("reference", project.reference.toString())
           .put("installed", project.installed?.toJson())
           .put("seen", JSONArray(project.seen.map(Sighting::toJson)))
-          .put("reportedFailure", project.reportedFailure),
+          .put("reportedFailure", project.reportedFailure)
+          .put("list", project.acceptedList?.let { JSONObject(it.toJson()) }),
       )
     }
     val stream = file.startWrite()

@@ -29,6 +29,10 @@ Add `aylett/packslip-store` first, and install it from there, so that the app ke
 
 You can add a version after an `@`, as in mise. The `packslip:` prefix is optional.
 
+A project need not be on GitHub. If it is on a domain of its own, such as `app.example.com`, give that
+as its name. The name does not say who should sign its releases, so the app shows you who did before
+you install the first one.
+
 A web page can link to `packslip:owner/repo`, in any of those forms. Tapping the link opens the app
 with the project filled in, and nothing happens until you tap "Add".
 
@@ -53,8 +57,10 @@ Removing a project stops its updates, but does not uninstall its app.
 
 ### Limits
 
-- Only projects on GitHub work.
-- Projects with a
+- Projects on GitLab do not work, because Packslip does not say how to find their releases.
+- Projects that sign with a key of their own do not work. They have to sign as a CI job, such as one in
+  GitHub Actions or GitLab CI.
+- Projects on GitHub that also have a
   [release list](https://packslip.dev/release/v1/#supplementary-release-lists) are refused.
 - Split APKs and app bundles are not supported: each device needs a single APK.
 
@@ -67,6 +73,9 @@ packslip create --project github.com/example/app --version 1.2.3 \
   --format app-arm64.apk=apk --format app-universal.apk=apk \
   app-arm64.apk:android/aarch64 app-universal.apk:android/any
 ```
+
+If the project is on your own domain, you also have to
+[publish a list of its releases](https://packslip.dev/docs/self-hosting/) there.
 
 | Android ABI | Packslip `arch` |
 | --- | --- |

@@ -21,6 +21,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import uk.aylett.packslip.AcceptedList
 import uk.aylett.packslip.ProjectReference
 import uk.aylett.packslip.Version
 import java.io.File
@@ -58,6 +59,7 @@ class TrackedProjectStoreTest {
           reportedFailure = "1.1.0",
         ),
         TrackedProject(ProjectReference.parse("owner/tools/one@1.2")),
+        TrackedProject(ProjectReference.parse("example.com"), acceptedList = AcceptedList(list())),
       )
     store.save(projects.reversed() + TrackedProject(ProjectReference.parse("owner/other")))
     store.save(projects)

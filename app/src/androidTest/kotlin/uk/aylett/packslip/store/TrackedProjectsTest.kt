@@ -23,15 +23,20 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import uk.aylett.packslip.AcceptedList
 import uk.aylett.packslip.FoundRelease
+import uk.aylett.packslip.ListedRelease
 import uk.aylett.packslip.ProjectName
 import uk.aylett.packslip.ProjectReference
 import uk.aylett.packslip.ReleaseStatement
+import uk.aylett.packslip.TrustChange
 import uk.aylett.packslip.VerificationException
+import uk.aylett.packslip.VerifiedList
 import uk.aylett.packslip.VerifiedRelease
 import uk.aylett.packslip.Version
 import java.io.File
@@ -53,6 +58,7 @@ class TrackedProjectsTest {
   /** Runs [block] as if in a process of its own. */
   private fun withProjects(
     correctCase: (ProjectName) -> ProjectName = { throw IOException("offline") },
+    findList: () -> VerifiedList? = { null },
     findRelease: () -> FoundRelease = { throw IOException("offline") },
     findAmong: (Set<Version>, (ReleaseStatement) -> Boolean) -> VerifiedRelease? = { _, _ -> null },
     block: suspend (TrackedProjects) -> Unit,
@@ -71,8 +77,9 @@ class TrackedProjectsTest {
         onApprovalNeeded = { approvals += it },
         onUpdateFailed = { _, reason -> failures += reason },
         correctCase = correctCase,
-        findRelease = { _, _, _ -> findRelease() },
-        findAmong = { versions, _, _, isUsable -> findAmong(versions, isUsable) },
+        findList = { _, _ -> findList() },
+        findRelease = { _, _, _, _ -> findRelease() },
+        findAmong = { versions, _, _, _, isUsable -> findAmong(versions, isUsable) },
         now = { now },
       )
     withTimeout(30_000) { block(projects) }
@@ -348,7 +355,88 @@ class TrackedProjectsTest {
     assertEquals(emptyList<String>(), failures)
   }
 
+  @Test
+  fun remembersAListEvenIfNothingComesOfIt() {
+    val expected =
+      TrackedProject(onDomain, status = OFFLINE, acceptedList = AcceptedList(list(sequence = 2)))
+    withProjects(findList = { list(sequence = 2) }) {
+      it.add(onDomain).join()
+      it.waitFor(expected)
+    }
+    withProjects { it.waitFor(expected.copy(status = ReleaseStatus.Unknown)) }
+  }
+
+  @Test
+  fun asksBeforeTrustingAListThatSomethingElseSigned() {
+    val changed = list(sequence = 2, signer = "https://github.com/owner/repo/other.yml@v1")
+    var found = list()
+    withProjects(findList = { found }, findRelease = { FoundRelease(release("1.1.0")) }) {
+      it.add(onDomain).join()
+      it.onInstalled(onDomain.project, installed("1.0.0")).join()
+      found = changed
+      it.updateAfter(Duration.ofDays(1))
+      val waiting = it.all.value.single()
+      assertEquals(emptyList<String>(), installs)
+      assertEquals(listOf(onDomain.project), approvals)
+      assertEquals(AcceptedList(list()), waiting.acceptedList)
+      assertEquals(setOf(TrustChange.LIST), (waiting.status as ReleaseStatus.Available).changes)
+
+      it.install(onDomain).join()
+      assertEquals(listOf("1.1.0"), installs)
+      assertEquals(
+        AcceptedList(changed),
+        it.all.value
+          .single()
+          .acceptedList,
+      )
+    }
+  }
+
+  @Test
+  fun saysWhoSignedOnlyTheFirstTime() {
+    withProjects(findList = { list() }, findRelease = { FoundRelease(release("1.1.0")) }) {
+      it.add(onDomain).join()
+      val first =
+        it.all.value
+          .single()
+          .status as ReleaseStatus.Available
+      assertEquals(release("1.1.0").statement.identity.keyId, first.newSigner)
+      it.onInstalled(onDomain.project, installed("1.0.0")).join()
+      it.check(onDomain).join()
+      assertNull(
+        (
+          it.all.value
+            .single()
+            .status as ReleaseStatus.Available
+        ).newSigner,
+      )
+    }
+  }
+
+  @Test
+  fun saysIfTheInstalledVersionWasWithdrawn() {
+    val version = installed("1.0.0").version
+    val withdrawn = ListedRelease(version, null, "https://example.com/1", "", isWithdrawn = true)
+    withProjects(findList = { list(withdrawn) }) {
+      it.add(onDomain).join()
+      assertNull(
+        it.all.value
+          .single()
+          .withdrawal,
+      )
+      it.onInstalled(onDomain.project, installed("1.0.0")).join()
+      it.check(onDomain).join()
+      assertEquals(
+        withdrawn,
+        it.all.value
+          .single()
+          .withdrawal,
+      )
+    }
+  }
+
   private companion object {
+    private val onDomain = ProjectReference.parse("example.com")
     private val OFFLINE = ReleaseStatus.Failed("offline")
   }
 }

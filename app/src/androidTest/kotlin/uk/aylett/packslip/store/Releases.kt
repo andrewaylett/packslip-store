@@ -17,9 +17,13 @@ package uk.aylett.packslip.store
 
 import uk.aylett.packslip.AcceptedRelease
 import uk.aylett.packslip.Artifact
+import uk.aylett.packslip.ListedRelease
+import uk.aylett.packslip.ProjectName
 import uk.aylett.packslip.ProjectReference
+import uk.aylett.packslip.ReleaseList
 import uk.aylett.packslip.ReleaseStatement
 import uk.aylett.packslip.SignerIdentity
+import uk.aylett.packslip.VerifiedList
 import uk.aylett.packslip.VerifiedRelease
 import uk.aylett.packslip.Version
 import java.time.Instant
@@ -54,6 +58,30 @@ fun release(
   ),
   repositoryId = "1",
   signedAt = signedAt,
+)
+
+/** Also as if verified. */
+fun list(
+  vararg releases: ListedRelease,
+  sequence: Long = 1,
+  signer: String = "https://github.com/owner/repo/.github/workflows/list.yml@refs/heads/main",
+) = VerifiedList(
+  ReleaseList(
+    project = ProjectName.parse("example.com"),
+    expiresAt = Instant.MAX,
+    sequence = sequence,
+    recommended = null,
+    releases = releases.toList(),
+    identity =
+      SignerIdentity(
+        SignerIdentity.Scheme.KEYLESS,
+        signer,
+        "https://token.actions.githubusercontent.com",
+        pinWorkflow = true,
+      ),
+    anyDigest = "0".repeat(64),
+  ),
+  repositoryId = "1",
 )
 
 fun installed(version: String) =
