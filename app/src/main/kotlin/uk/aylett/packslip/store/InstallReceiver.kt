@@ -51,6 +51,8 @@ class InstallReceiver : BroadcastReceiver() {
         }
 
         PackageInstaller.STATUS_SUCCESS -> {
+          // The user may have opened the app instead of answering the notification.
+          application.notifications.stopAskingAbout(project)
           projects.onInstalled(
             project,
             InstalledApp(

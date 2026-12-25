@@ -69,6 +69,9 @@ class Notifications(
     )
   }
 
+  /** Whatever it said is out of date. */
+  fun stopAskingAbout(project: ProjectName) = manager.cancel(project.value, ID)
+
   private companion object {
     private const val CHANNEL = "updates"
     private const val ID = 1
