@@ -256,6 +256,22 @@ class InstallTest {
     }
 
   @Test
+  fun stopsAskingOnceInstalled() {
+    offer("1.0.0")
+    runBlocking {
+      install()
+      waitForNotification()
+    }
+    withAppOpen {
+      waitUntil { it.status is ReleaseStatus.Available }
+      projects.install(reference).join()
+      answer("Install")
+      waitForInstall("1.0.0")
+    }
+    waitFor("end to the notification") { notificationManager.activeNotifications.isEmpty() }
+  }
+
+  @Test
   fun refusesToSwapOneAppForAnother() =
     runBlocking {
       offer("1.1.0")
