@@ -29,6 +29,9 @@ sign for a project. Writing our own would be less code to ship, and more to get 
   from taking us back to old ones. They can still stop us from hearing of new ones.
 - **If the keys cannot be refreshed, we use the last ones that we had.** Otherwise a fault at Sigstore
   would stop every update, even though its keys hardly ever change.
+- **Only files that we cannot read are thrown away**, so that the next refresh fetches them again.
+  The library does not save its files atomically. Starting again after any other failure would let the
+  network undo our protection from old keys.
 - **`trusted_root.json` is only where we start from**, until the first refresh. It is a copy, from
   [root-signing](https://github.com/sigstore/root-signing/blob/main/targets/trusted_root.json).
 - **What we remember is the last release that was accepted**, meaning installed. A release that is
