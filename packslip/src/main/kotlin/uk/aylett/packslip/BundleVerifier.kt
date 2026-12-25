@@ -24,6 +24,7 @@ import dev.sigstore.timestamp.client.ImmutableTimestampResponse
 import dev.sigstore.trustroot.SigstoreTrustedRoot
 import org.bouncycastle.asn1.ASN1OctetString
 import org.bouncycastle.asn1.ASN1UTF8String
+import java.io.IOException
 import java.io.StringReader
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
@@ -82,6 +83,7 @@ public class BundleVerifier private constructor(
    * @param accepted the last release of [project] that was accepted, which lets us tell a renamed
    *   repository from a replacement. [AcceptedRelease.changesIn] has more to say about the result.
    * @throws VerificationException if [bundle] is not a release of [project], signed by it
+   * @throws IOException if we cannot tell, as we may not have the keys that it needs
    */
   public fun verify(
     bundle: String,
@@ -209,10 +211,11 @@ public class BundleVerifier private constructor(
     try {
       verifier().verify(digest.hexToByteArray(), bundle, VerificationOptions.empty())
     } catch (e: KeylessVerificationException) {
+      val refusal = "The signature is not valid: ${e.message}"
+      val failure = refreshFailure() ?: throw VerificationException(refusal, e)
       // It may be good after all, if it was made with a key that we have not heard of.
-      val excuse =
-        refreshFailure()?.let { " (we could not refresh Sigstore's keys: ${it.message ?: it})" }
-      throw VerificationException("The signature is not valid: ${e.message}${excuse.orEmpty()}", e)
+      val excuse = "we could not refresh Sigstore's keys: ${failure.message ?: failure}"
+      throw IOException("$refusal ($excuse)", e)
     }
     val certificate = bundle.certPath.certificates.first() as X509Certificate
     checkSigner(certificate, claimed)

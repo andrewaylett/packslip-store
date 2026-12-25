@@ -33,9 +33,12 @@ class InstallReceiver : BroadcastReceiver() {
     val application = context.applicationContext as PackslipStoreApplication
     val projects = application.trackedProjects
     val project = ProjectName.parse(checkNotNull(intent.getStringExtra(EXTRA_PROJECT)))
+    val version = checkNotNull(Version.parse(checkNotNull(intent.getStringExtra(EXTRA_VERSION))))
     val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+    val status =
+      intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
     val change =
-      when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+      when (status) {
         PackageInstaller.STATUS_PENDING_USER_ACTION -> {
           val question =
             checkNotNull(
@@ -58,24 +61,28 @@ class InstallReceiver : BroadcastReceiver() {
             project,
             InstalledApp(
               checkNotNull(intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME)),
-              checkNotNull(Version.parse(checkNotNull(intent.getStringExtra(EXTRA_VERSION)))),
+              version,
               AcceptedRelease.fromJson(checkNotNull(intent.getStringExtra(EXTRA_ACCEPTED))),
             ),
           )
         }
 
-        PackageInstaller.STATUS_FAILURE_ABORTED -> {
+        else -> {
+          val isAborted = status == PackageInstaller.STATUS_FAILURE_ABORTED
           // Android also says this when it refuses an app by itself, such as when it cannot verify
           // the developer. Only the message tells them apart.
-          val isCancelled = message == null || message.startsWith("INSTALL_FAILED_ABORTED")
+          val isCancelled =
+            isAborted && (message == null || message.startsWith("INSTALL_FAILED_ABORTED"))
+          val isReportable =
+            intent.getBooleanExtra(EXTRA_AUTOMATIC, false) && !isCancelled && !mayPass(intent)
           projects.onNotInstalled(
             project,
-            if (isCancelled) context.getString(R.string.install_cancelled) else message,
+            when {
+              isCancelled -> context.getString(R.string.install_cancelled)
+              else -> message ?: context.getString(R.string.install_failed)
+            },
+            version.takeIf { isReportable },
           )
-        }
-
-        else -> {
-          projects.onNotInstalled(project, message ?: context.getString(R.string.install_failed))
         }
       }
     // Android may stop this process as soon as we return, which could be before it is saved.
@@ -83,9 +90,25 @@ class InstallReceiver : BroadcastReceiver() {
     change.invokeOnCompletion { result.finish() }
   }
 
+  /** Whether the same update could work tomorrow, without anybody doing anything about it. */
+  private fun mayPass(intent: Intent): Boolean {
+    val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, 0)
+    val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+    // Only recent versions of Android say this.
+    val verification =
+      intent.getIntExtra(
+        PackageInstaller.EXTRA_DEVELOPER_VERIFICATION_FAILURE_REASON,
+        PackageInstaller.DEVELOPER_VERIFICATION_FAILED_REASON_UNKNOWN,
+      )
+    return status == PackageInstaller.STATUS_FAILURE_TIMEOUT ||
+      message.startsWith("INSTALL_FAILED_VERIFICATION_TIMEOUT") ||
+      verification == PackageInstaller.DEVELOPER_VERIFICATION_FAILED_REASON_NETWORK_UNAVAILABLE
+  }
+
   companion object {
     const val EXTRA_PROJECT = "uk.aylett.packslip.store.PROJECT"
     const val EXTRA_VERSION = "uk.aylett.packslip.store.VERSION"
     const val EXTRA_ACCEPTED = "uk.aylett.packslip.store.ACCEPTED"
+    const val EXTRA_AUTOMATIC = "uk.aylett.packslip.store.AUTOMATIC"
   }
 }

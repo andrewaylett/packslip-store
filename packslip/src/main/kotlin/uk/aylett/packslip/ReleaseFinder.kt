@@ -16,6 +16,7 @@
 package uk.aylett.packslip
 
 import uk.aylett.packslip.ReleaseFinder.Companion.MAX_CANDIDATES
+import java.io.IOException
 import java.time.Instant
 
 /** The release to install, and anything that the user should know about how it was chosen. */
@@ -67,7 +68,6 @@ public class ReleaseFinder(
    * Spells [project] as GitHub does, if only the case is different. A repository that has been
    * renamed keeps the name that the user gave, as it takes more than a name to trust the new one.
    *
-   * @throws DiscoveryException if GitHub's answer makes no sense
    * @throws java.io.IOException if we could not find out
    */
   public fun correctCase(project: ProjectName): ProjectName {
@@ -237,7 +237,7 @@ public class ReleaseFinder(
         .firstNotNullOfOrNull { (name, url) ->
           val text =
             fetcher.fetch(url)?.decodeToString()
-              ?: throw DiscoveryException("$url is missing from its release")
+              ?: throw IOException("$url is missing from its release")
           // What counts is the project that a bundle names, not what it is called. This only looks
           // at which of the repository's tools it is for, so that a bundle from another repository
           // is refused, rather than overlooked.

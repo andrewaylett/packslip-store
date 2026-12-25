@@ -23,6 +23,7 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
+import java.io.IOException
 
 /** The only genuine release that we have is hk 2.8.0, so GitHub is what varies. */
 class ReleaseFinderTest {
@@ -185,7 +186,7 @@ class ReleaseFinderTest {
   @ValueSource(strings = ["not JSON", "[]", "{}", """{"tag_name":1}"""])
   fun `refuses nonsense from GitHub`(json: String) {
     publish(release("v2.8.0"), latest = json)
-    assertThrows<DiscoveryException> { find() }
+    assertThrows<IOException> { find() }
   }
 
   @Test

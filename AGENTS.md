@@ -28,7 +28,8 @@ sign for a project. Writing our own would be less code to ship, and more to get 
 - **Sigstore's keys come over TUF**, which stops whoever controls the network from choosing them, or
   from taking us back to old ones. They can still stop us from hearing of new ones.
 - **If the keys cannot be refreshed, we use the last ones that we had.** Otherwise a fault at Sigstore
-  would stop every update, even though its keys hardly ever change.
+  would stop every update, even though its keys hardly ever change. A bad signature is then only an
+  `IOException`, as newer keys might accept it.
 - **Only files that we cannot read are thrown away**, so that the next refresh fetches them again.
   The library does not save its files atomically. Starting again after any other failure would let the
   network undo our protection from old keys.
@@ -105,6 +106,9 @@ packslip 1.12.2 and mise 2026.12.16.
   app. Nothing in a manifest says which package an APK is, so we learn it from the first install.
 - **We cannot interrupt the user from the background**, so an update that turns out to need them
   becomes a notification.
+- **An automatic update that fails is only a notification if it will go on failing**, and then only
+  once for each version. Whatever is an `IOException` might work tomorrow, so anything that will not
+  must be thrown as something else.
 - **`JobScheduler` is enough for a regular check.** WorkManager would be another library, for the sake
   of versions of Android that we do not support.
 - **Android pins the APK's signing certificate**, separately from Packslip's signer. An update has to

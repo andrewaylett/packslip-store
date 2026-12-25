@@ -25,6 +25,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -33,6 +34,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
+import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.URI
@@ -68,12 +70,14 @@ class SigstoreKeysTest {
     assertNotNull(refusal(keys)) { "Failures: $failures" }
 
   /** Why these keys do not vouch for our release, or null if they do. */
-  private fun refusal(keys: SigstoreKeys): String? =
+  private fun refusal(keys: SigstoreKeys): Exception? =
     try {
       BundleVerifier(keys).verify(bundle, ProjectName.parse("jdx/hk"))
       null
     } catch (e: VerificationException) {
-      e.message
+      e
+    } catch (e: IOException) {
+      e
     }
 
   @Test
@@ -103,7 +107,7 @@ class SigstoreKeysTest {
   @Test
   fun `says if the keys may be why a signature is not valid`() {
     sigstore.stop()
-    val refusal = refusal(keys())!!
+    val refusal = assertInstanceOf(IOException::class.java, refusal(keys())).message!!
     assertTrue("(we could not refresh Sigstore's keys: " in refusal, refusal)
   }
 

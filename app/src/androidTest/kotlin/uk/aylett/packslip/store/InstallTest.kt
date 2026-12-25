@@ -86,6 +86,7 @@ class InstallTest {
         installApk = installer::install,
         isPresent = { true },
         onApprovalNeeded = {},
+        onUpdateFailed = application.notifications::sayFailed,
         correctCase = { it },
         findRelease = { _, _, _ -> FoundRelease(offered) },
         findAmong = { _, _, _, _ -> null },
@@ -305,6 +306,24 @@ class InstallTest {
     }
 
   @Test
+  fun notifiesTheUserOfAnUpdateThatCannotWork() =
+    runBlocking {
+      offer("1.1.0")
+      projects.add(reference).join()
+      // This was a different package.
+      projects.onInstalled(reference.project, installed("1.0.0")).join()
+      projects.updateAll().join()
+      now += Duration.ofDays(1)
+      projects.updateAll().join()
+      val extras = waitForNotification().extras
+      assertEquals(
+        context.getString(R.string.update_failed, reference.project.value),
+        extras.getString(Notification.EXTRA_TITLE),
+      )
+      assertEquals(waitForFailure(), extras.getString(Notification.EXTRA_TEXT))
+    }
+
+  @Test
   fun saysWhenAnAppIsSignedBySomebodyElse() {
     offer("1.0.0", "conflicting")
     withAppOpen {
@@ -323,6 +342,7 @@ class InstallTest {
       install()
       val reason = waitForFailure()
       assertTrue(reason, Regex("space|storage").containsMatchIn(reason))
+      assertTrue((project().status as ReleaseStatus.Failed).isLasting)
       assertNull(project().installed)
     }
 
@@ -333,14 +353,42 @@ class InstallTest {
       offer("1.0.0")
       projects.add(reference).join()
       val message = "INSTALL_FAILED_VERIFICATION_FAILURE: the developer is not verified"
-      context.sendBroadcast(
-        Intent(context, InstallReceiver::class.java)
-          .putExtra(InstallReceiver.EXTRA_PROJECT, reference.project.value)
-          .putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE_ABORTED)
-          .putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, message),
-      )
+      context.sendBroadcast(refusal(message))
       assertEquals(message, waitForFailure())
     }
+
+  @Test
+  fun doesNotNotifyTheUserOfWhatMayPass() =
+    runBlocking {
+      offer("1.0.0")
+      projects.add(reference).join()
+      context.sendBroadcast(
+        refusal("INSTALL_FAILED_VERIFICATION_FAILURE: offline")
+          .putExtra(InstallReceiver.EXTRA_AUTOMATIC, true)
+          .putExtra(
+            PackageInstaller.EXTRA_DEVELOPER_VERIFICATION_FAILURE_REASON,
+            PackageInstaller.DEVELOPER_VERIFICATION_FAILED_REASON_NETWORK_UNAVAILABLE,
+          ),
+      )
+      context.sendBroadcast(
+        refusal("INSTALL_FAILED_VERIFICATION_TIMEOUT")
+          .putExtra(InstallReceiver.EXTRA_AUTOMATIC, true),
+      )
+      // The user asked for this one, so is looking.
+      context.sendBroadcast(refusal("INSTALL_FAILED_VERIFICATION_FAILURE: manual"))
+      val lasting = "INSTALL_FAILED_VERIFICATION_FAILURE: blocked"
+      context.sendBroadcast(refusal(lasting).putExtra(InstallReceiver.EXTRA_AUTOMATIC, true))
+      // We only say the first thing about each version, so this shows that we ignored the others.
+      val notification = waitForNotification()
+      assertEquals(lasting, notification.extras.getString(Notification.EXTRA_TEXT))
+    }
+
+  private fun refusal(message: String) =
+    Intent(context, InstallReceiver::class.java)
+      .putExtra(InstallReceiver.EXTRA_PROJECT, reference.project.value)
+      .putExtra(InstallReceiver.EXTRA_VERSION, "1.0.0")
+      .putExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE_ABORTED)
+      .putExtra(PackageInstaller.EXTRA_STATUS_MESSAGE, message)
 
   @Test
   fun opensTheSameScreenFromANotification() =

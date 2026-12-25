@@ -55,6 +55,7 @@ class TrackedProjectStoreTest {
               Sighting(Version.parse("1.1.0")!!, "abc", Instant.EPOCH),
               Sighting(Version.parse("1.2.0")!!, "def", Instant.EPOCH, Instant.ofEpochMilli(5)),
             ),
+          reportedFailure = "1.1.0",
         ),
         TrackedProject(ProjectReference.parse("owner/tools/one@1.2")),
       )

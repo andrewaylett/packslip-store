@@ -39,6 +39,7 @@ import uk.aylett.packslip.TrustChange
 import uk.aylett.packslip.VerifiedRelease
 import uk.aylett.packslip.Version
 import uk.aylett.packslip.selectApk
+import java.io.IOException
 import java.time.Instant
 
 data class TrackedProject(
@@ -47,6 +48,8 @@ data class TrackedProject(
   val status: ReleaseStatus = ReleaseStatus.Unknown,
   /** What has been available since the last update. */
   val seen: List<Sighting> = emptyList(),
+  /** What was wrong when we last told the user that an automatic update had failed. */
+  val reportedFailure: String? = null,
 )
 
 sealed interface ReleaseStatus {
@@ -81,6 +84,8 @@ sealed interface ReleaseStatus {
 
   data class Failed(
     val reason: String,
+    /** Whether it will go on happening until somebody does something about it. */
+    val isLasting: Boolean = false,
   ) : ReleaseStatus
 }
 
@@ -95,6 +100,8 @@ sealed interface ReleaseStatus {
  * @param installApk hands over an APK, after which [onInstalled] or [onNotInstalled] is called
  * @param isPresent whether there is an app of this name on the device
  * @param onApprovalNeeded is called if an update has to wait because it deserves less trust
+ * @param onUpdateFailed is told why an automatic update failed, unless that might pass by itself.
+ *   This happens once for each problem, and not every day until it is solved.
  * @param scope has to use the main thread, which is what stops changes from overlapping
  */
 class TrackedProjects(
@@ -103,6 +110,7 @@ class TrackedProjects(
   private val installApk: (InstallRequest) -> Unit,
   private val isPresent: (String) -> Boolean,
   private val onApprovalNeeded: (ProjectName) -> Unit,
+  private val onUpdateFailed: (ProjectName, String) -> Unit,
   private val correctCase: (ProjectName) -> ProjectName,
   private val findRelease:
     (ProjectReference, AcceptedRelease?, (ReleaseStatement) -> Boolean) -> FoundRelease,
@@ -202,11 +210,30 @@ class TrackedProjects(
       // One at a time, as nobody is waiting.
       for (reference in state.value.filter(::isInstalled).map(TrackedProject::reference)) {
         check(reference).join()
-        val status = findUpdate(reference) ?: continue
-        if (status.changes.isEmpty()) {
-          install(reference).join()
-        } else {
-          onApprovalNeeded(reference.project)
+        val update = findUpdate(reference)
+        val project = find(reference) ?: continue
+        when (val status = project.status) {
+          is ReleaseStatus.Available -> {
+            if (status == update) {
+              // The last attempt at this version may have failed, and this one may do so again.
+              if (project.reportedFailure != status.version) forgetFailure(project)
+              if (status.changes.isEmpty()) {
+                install(reference, isAutomatic = true).join()
+              } else {
+                onApprovalNeeded(reference.project)
+              }
+            }
+          }
+
+          is ReleaseStatus.Failed -> {
+            if (status.isLasting) report(reference.project, status.reason, status.reason)
+          }
+
+          ReleaseStatus.UpToDate -> {
+            forgetFailure(project)
+          }
+
+          ReleaseStatus.Unknown, ReleaseStatus.Checking, is ReleaseStatus.Installing -> {}
         }
       }
     }
@@ -247,11 +274,44 @@ class TrackedProjects(
     return update as? ReleaseStatus.Available
   }
 
+  private val ReleaseStatus.Available.version
+    get() = release.statement.version.toString()
+
+  /** @param failure tells this problem apart from others, even if [reason] varies */
+  private suspend fun report(
+    name: ProjectName,
+    failure: String,
+    reason: String,
+  ) {
+    if (state.value.none { it.isFor(name) && it.reportedFailure != failure }) return
+    onUpdateFailed(name, reason)
+    change { projects ->
+      projects.map { if (it.isFor(name)) it.copy(reportedFailure = failure) else it }
+    }.join()
+  }
+
+  /** If it comes back, it is news again. */
+  private suspend fun forgetFailure(project: TrackedProject) {
+    if (project.reportedFailure == null) return
+    change { projects ->
+      projects.map {
+        if (it.reference == project.reference) it.copy(reportedFailure = null) else it
+      }
+    }.join()
+  }
+
   private fun isInstalled(project: TrackedProject) =
     project.installed != null && isPresent(project.installed.packageName)
 
-  /** The user must have seen what is available, as this approves any changes in it. */
-  fun install(reference: ProjectReference): Job =
+  /**
+   * The user must have seen what is available, as this approves any changes in it.
+   *
+   * @param isAutomatic whether the user might not know about this, so has to be told if it fails
+   */
+  fun install(
+    reference: ProjectReference,
+    isAutomatic: Boolean = false,
+  ): Job =
     scope.launch {
       val project = find(reference) ?: return@launch
       val available = project.status as? ReleaseStatus.Available ?: return@launch
@@ -262,13 +322,18 @@ class TrackedProjects(
           available.release,
           available.apk,
           project.installed?.packageName,
+          isAutomatic,
         )
       try {
         withContext(Dispatchers.IO) { installApk(request) }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        setStatus(reference, ReleaseStatus.Failed(e.message ?: e.toString()))
+        val failure = failure(e)
+        setStatus(reference, failure)
+        if (isAutomatic && failure.isLasting) {
+          report(reference.project, available.version, failure.reason)
+        }
       }
     }
 
@@ -295,6 +360,7 @@ class TrackedProjects(
         if (it.isFor(name)) {
           it.copy(
             installed = app,
+            reportedFailure = null,
             status = ReleaseStatus.UpToDate,
             seen = it.seen.filter { sighting -> sighting.version > app.version },
           )
@@ -304,12 +370,18 @@ class TrackedProjects(
       }
     }
 
+  /** @param failedUpdate the version, if it is one that the user has to be told about */
   fun onNotInstalled(
     name: ProjectName,
     reason: String,
+    failedUpdate: Version? = null,
   ): Job =
-    change { projects ->
-      projects.map { if (it.isFor(name)) it.copy(status = ReleaseStatus.Failed(reason)) else it }
+    scope.launch {
+      val status = ReleaseStatus.Failed(reason, isLasting = failedUpdate != null)
+      change { projects ->
+        projects.map { if (it.isFor(name)) it.copy(status = status) else it }
+      }.join()
+      if (failedUpdate != null) report(name, failedUpdate.toString(), reason)
     }
 
   private fun change(transform: (List<TrackedProject>) -> List<TrackedProject>): Job =
@@ -399,7 +471,10 @@ class TrackedProjects(
       }
 
       else -> {
-        ReleaseStatus.Failed("${release.statement.version} has more than one APK for this device")
+        ReleaseStatus.Failed(
+          "${release.statement.version} has more than one APK for this device",
+          isLasting = true,
+        )
       }
     }
 
@@ -407,8 +482,9 @@ class TrackedProjects(
 
   private fun ReleaseStatement.selectApk() = artifacts.selectApk(Build.SUPPORTED_ABIS.toList())
 
-  private fun failure(e: Exception): ReleaseStatus {
+  /** Whatever we could not find out, or not download, may well work tomorrow. */
+  private fun failure(e: Exception): ReleaseStatus.Failed {
     if (e is CancellationException) throw e
-    return ReleaseStatus.Failed(e.message ?: e.toString())
+    return ReleaseStatus.Failed(e.message ?: e.toString(), isLasting = e !is IOException)
   }
 }

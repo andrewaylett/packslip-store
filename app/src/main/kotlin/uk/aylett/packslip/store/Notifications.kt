@@ -47,6 +47,30 @@ class Notifications(
   fun askAbout(
     project: ProjectName,
     intent: Intent,
+  ) = notify(
+    project,
+    context.getString(R.string.update_needs_you),
+    project.value,
+    intent,
+  )
+
+  /** Only for what the user can do something about, or would otherwise never hear of. */
+  fun sayFailed(
+    project: ProjectName,
+    reason: String,
+  ) = notify(
+    project,
+    context.getString(R.string.update_failed, project.value),
+    reason,
+    Intent(context, MainActivity::class.java),
+  )
+
+  /** Replaces whatever we last said about [project]. */
+  private fun notify(
+    project: ProjectName,
+    title: String,
+    text: String,
+    intent: Intent,
   ) {
     val open =
       PendingIntent.getActivity(
@@ -61,8 +85,9 @@ class Notifications(
       Notification
         .Builder(context, CHANNEL)
         .setSmallIcon(R.drawable.ic_update)
-        .setContentTitle(context.getString(R.string.update_needs_you))
-        .setContentText(project.value)
+        .setContentTitle(title)
+        .setContentText(text)
+        .setStyle(Notification.BigTextStyle().bigText(text))
         .setContentIntent(open)
         .setAutoCancel(true)
         .build(),
