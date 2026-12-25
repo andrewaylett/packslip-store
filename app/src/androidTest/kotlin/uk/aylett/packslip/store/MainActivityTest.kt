@@ -15,11 +15,14 @@
  */
 package uk.aylett.packslip.store
 
+import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,23 +44,60 @@ class MainActivityTest {
     return textOf(instrumentation.uiAutomation.rootInActiveWindow)
   }
 
-  @Test
-  fun opens() {
-    val activity =
-      instrumentation.startActivitySync(
-        Intent(instrumentation.targetContext, MainActivity::class.java)
-          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-      )
+  private fun waitForText(expected: (String) -> Boolean) {
+    val deadline = SystemClock.uptimeMillis() + 20_000
+    var text = textOnScreen()
+    while (text.none(expected) && SystemClock.uptimeMillis() < deadline) {
+      SystemClock.sleep(200)
+      text = textOnScreen()
+    }
+    assertTrue("Only found $text", text.any(expected))
+  }
+
+  /** As a browser does when the user taps a link. */
+  private fun linkTo(uri: String) =
+    Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+      .addCategory(Intent.CATEGORY_BROWSABLE)
+      .setPackage(instrumentation.targetContext.packageName)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+  private fun withActivity(
+    intent: Intent,
+    block: (Activity) -> Unit,
+  ) {
+    val activity = instrumentation.startActivitySync(intent)
     try {
-      val deadline = SystemClock.uptimeMillis() + 20_000
-      var text = textOnScreen()
-      while ("Add" !in text && SystemClock.uptimeMillis() < deadline) {
-        SystemClock.sleep(200)
-        text = textOnScreen()
-      }
-      assertTrue("Only found $text", "Add" in text)
+      block(activity)
     } finally {
       instrumentation.runOnMainSync(activity::finish)
     }
   }
+
+  private fun launch() =
+    Intent(instrumentation.targetContext, MainActivity::class.java)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+  @Test
+  fun opens() = withActivity(launch()) { waitForText { it == "Add" } }
+
+  @Test
+  fun opensFromALink() =
+    withActivity(linkTo("packslip:owner/repo%401.2")) {
+      waitForText { it == "packslip:owner/repo@1.2" }
+    }
+
+  @Test
+  fun takesALinkWhenAlreadyOpen() =
+    withActivity(launch()) { opened ->
+      waitForText { it == "Add" }
+      // This also hears when Android goes back to a screen that is already there.
+      val monitor = instrumentation.addMonitor(MainActivity::class.java.name, null, false)
+      try {
+        instrumentation.targetContext.startActivity(linkTo("packslip:tool.example.com"))
+        waitForText { it == "packslip:tool.example.com" }
+        assertSame(opened, instrumentation.waitForMonitorWithTimeout(monitor, 5_000))
+      } finally {
+        instrumentation.removeMonitor(monitor)
+      }
+    }
 }

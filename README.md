@@ -29,6 +29,9 @@ Add `aylett/packslip-store` first, and install it from there, so that the app ke
 
 You can add a version after an `@`, as in mise. The `packslip:` prefix is optional.
 
+A web page can link to `packslip:owner/repo`, in any of those forms. Tapping the link opens the app
+with the project filled in, and nothing happens until you tap "Add".
+
 ### Updates
 
 The app looks for updates about every six hours, when it is on an unmetered network. Android can make

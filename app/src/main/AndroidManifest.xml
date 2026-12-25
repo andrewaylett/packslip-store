@@ -37,10 +37,17 @@
     <activity
       android:name=".MainActivity"
       android:exported="true"
-      android:launchMode="singleTop">
+      android:launchMode="singleTask">
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+      <!-- A link such as packslip:owner/repo, which fills in the form for adding a project. -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="packslip" />
       </intent-filter>
     </activity>
 

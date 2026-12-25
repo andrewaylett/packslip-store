@@ -21,6 +21,8 @@
   <string name="project">Project</string>
   <string name="project_example">For example, packslip:owner/repo</string>
   <string name="add">Add</string>
+  <string name="link_new">From a link. Tap Add to track %1$s.</string>
+  <string name="link_tracked">From a link. You already track this project, and tapping Add changes it to %1$s.</string>
   <string name="remove">Remove</string>
   <string name="button_for_project">%1$s: %2$s</string>
   <string name="checking">Checking…</string>
