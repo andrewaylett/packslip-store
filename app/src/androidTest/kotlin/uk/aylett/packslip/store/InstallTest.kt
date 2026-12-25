@@ -76,7 +76,7 @@ class InstallTest {
     shell("pm uninstall $PLAIN")
     notificationManager.cancelAll()
     original = application.trackedProjects
-    val installer = ApkInstaller(context) { offeredApk.inputStream() }
+    val installer = ApkInstaller(context) { _, _ -> offeredApk.inputStream() }
     projects =
       TrackedProjects(
         store = TrackedProjectStore(folder.root.resolve("projects")),

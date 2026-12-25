@@ -54,7 +54,7 @@ class ReleaseFinderTest {
   private fun find(
     reference: String = "jdx/hk",
     isUsable: (ReleaseStatement) -> Boolean = { true },
-  ) = ReleaseFinder({ pages[it]?.byteInputStream() }, verifier)
+  ) = ReleaseFinder({ url, _ -> pages[url]?.byteInputStream() }, verifier)
     .find(ProjectReference.parse(reference), isUsable = isUsable)
 
   private val FoundRelease.version
@@ -97,6 +97,12 @@ class ReleaseFinderTest {
     assertThrows<DiscoveryException> { find("jdx/hk@2.80") }
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = ["gitlab.com/group/repo", "example.com"])
+  fun `fails if it does not know where to look`(project: String) {
+    assertThrows<DiscoveryException> { find(project) }
+  }
+
   @Test
   fun `fails if there is no such repository`() {
     assertThrows<DiscoveryException> { find() }
@@ -112,7 +118,7 @@ class ReleaseFinderTest {
     vararg versions: String,
     reference: String = "jdx/hk",
     isUsable: (ReleaseStatement) -> Boolean = { true },
-  ) = ReleaseFinder({ pages[it]?.byteInputStream() }, verifier)
+  ) = ReleaseFinder({ url, _ -> pages[url]?.byteInputStream() }, verifier)
     .findAmong(
       versions.map { Version.parse(it)!! }.toSet(),
       ProjectReference.parse(reference),
@@ -208,7 +214,7 @@ class ReleaseFinderTest {
     if (fullName != null) {
       pages["https://api.github.com/repos/JDX/HK"] = """{"full_name":"$fullName"}"""
     }
-    val finder = ReleaseFinder({ pages[it]?.byteInputStream() }, verifier)
+    val finder = ReleaseFinder({ url, _ -> pages[url]?.byteInputStream() }, verifier)
     assertEquals(expected, finder.correctCase(ProjectName.parse(entered)).value)
   }
 

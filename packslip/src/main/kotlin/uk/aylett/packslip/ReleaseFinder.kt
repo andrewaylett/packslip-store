@@ -15,6 +15,9 @@
  */
 package uk.aylett.packslip
 
+import uk.aylett.packslip.ReleaseFinder.Companion.MAX_CANDIDATES
+import java.time.Instant
+
 /** The release to install, and anything that the user should know about how it was chosen. */
 public data class FoundRelease(
   val release: VerifiedRelease,
@@ -30,8 +33,35 @@ public data class FoundRelease(
 public class ReleaseFinder(
   private val fetcher: Fetcher,
   private val verifier: BundleVerifier,
+  private val now: () -> Instant = Instant::now,
 ) {
   private val gitHub = GitHubReleases(fetcher)
+
+  /**
+   * Fetches the list of releases that a project on its own domain has to have.
+   *
+   * Remember the list even if nothing comes of it, unless [AcceptedList.changesIn] has something to
+   * say. Otherwise, somebody could later show us an older one, from before a release was withdrawn.
+   *
+   * @param accepted the last list of the project that was accepted, if any
+   * @return null if [project] is on a forge, which knows for itself which releases there are
+   * @throws DiscoveryException if there is no list, or it is too old
+   * @throws VerificationException if the list is not genuine
+   * @throws java.io.IOException if we could not find out
+   */
+  public fun findList(
+    project: ProjectName,
+    accepted: AcceptedList? = null,
+  ): VerifiedList? {
+    val url = project.releaseListUrl ?: return null
+    // Another host cannot speak for this one, even if this one sends us there.
+    val bundle =
+      fetcher.fetch(url, stayOnHost = true)
+        ?: throw DiscoveryException("$project does not publish a list of its releases")
+    return verifier.verifyList(bundle.decodeToString(), project).also {
+      checkFreshness(it.list, accepted, now())
+    }
+  }
 
   /**
    * Spells [project] as GitHub does, if only the case is different. A repository that has been
@@ -48,6 +78,7 @@ public class ReleaseFinder(
 
   /**
    * @param accepted the last release of the project that was accepted, if any
+   * @param list what [findList] found for the project
    * @param isUsable whether there is anything in a release that we could install. Releases without
    *   are passed over, unlike ones that fail verification, which are always an error.
    * @throws DiscoveryException if there is no such release
@@ -57,9 +88,11 @@ public class ReleaseFinder(
   public fun find(
     reference: ProjectReference,
     accepted: AcceptedRelease? = null,
+    list: VerifiedList? = null,
     isUsable: (ReleaseStatement) -> Boolean = { true },
   ): FoundRelease {
     val project = reference.project
+    if (list != null) return ListedReleases(fetcher, verifier, list).find(reference, isUsable)
     val repository = repositoryOf(project)
     // First, so that we hear about new keys even while GitHub is refusing to answer us.
     verifier.refreshKeys()
@@ -100,21 +133,10 @@ public class ReleaseFinder(
         .mapNotNull { read(it, project, accepted) }
         .firstOrNull { isUsable(it.statement) }
     if (found != null) return FoundRelease(found, skipped)
-    throw DiscoveryException(
-      when {
-        candidates.isEmpty() -> {
-          "$reference has no releases with a manifest"
-        }
-
-        candidates.size > MAX_CANDIDATES -> {
-          "None of the newest $MAX_CANDIDATES releases of $reference has anything for this device"
-        }
-
-        else -> {
-          "No release of $reference has anything for this device"
-        }
-      },
-    )
+    if (candidates.isEmpty()) {
+      throw DiscoveryException("$reference has no releases with a manifest")
+    }
+    throw nothingUsable(reference, candidates.size)
   }
 
   /**
@@ -129,8 +151,12 @@ public class ReleaseFinder(
     versions: Set<Version>,
     reference: ProjectReference,
     accepted: AcceptedRelease? = null,
+    list: VerifiedList? = null,
     isUsable: (ReleaseStatement) -> Boolean = { true },
   ): VerifiedRelease? {
+    if (list != null) {
+      return ListedReleases(fetcher, verifier, list).findAmong(versions, reference, isUsable)
+    }
     val project = reference.project
     val repository = repositoryOf(project)
     refuseReleaseList(project, repository)
@@ -145,7 +171,7 @@ public class ReleaseFinder(
 
   private fun repositoryOf(project: ProjectName): GitHubRepository =
     project.repository
-      ?: throw DiscoveryException("Only projects on GitHub can be found, and $project is not")
+      ?: throw DiscoveryException("Packslip has no way to find the releases of $project")
 
   /** Every release that might be what [reference] asks for, newest first. */
   private fun candidates(
@@ -186,12 +212,7 @@ public class ReleaseFinder(
     val release: GitHubRelease,
     val version: Version,
   ) {
-    fun isRequested(request: String?): Boolean =
-      when (request) {
-        null -> !version.isPrerelease
-        release.tag, release.tag.removePrefix("v") -> true
-        else -> version.matches(request)
-      }
+    fun isRequested(request: String?): Boolean = isRequested(request, version, release.tag)
   }
 
   private fun candidate(
@@ -236,11 +257,49 @@ public class ReleaseFinder(
   private fun isBundle(name: String) =
     name.startsWith("packslip") && name.endsWith(".sigstore.json")
 
-  private companion object {
+  internal companion object {
     /** Enough to get past a few releases without an APK, without reading a long history of them. */
-    private const val MAX_CANDIDATES = 10
+    internal const val MAX_CANDIDATES = 10
   }
 }
+
+/** See <https://packslip.dev/release/v1/#freshness-and-rollback-protection>. */
+internal fun checkFreshness(
+  list: ReleaseList,
+  accepted: AcceptedList?,
+  now: Instant,
+) {
+  if (list.expiresAt <= now) {
+    throw DiscoveryException("${list.project}’s list of its releases expired at ${list.expiresAt}")
+  }
+  if (accepted != null && list.sequence < accepted.sequence) {
+    throw DiscoveryException("${list.project}’s list of its releases is older than the last one")
+  }
+}
+
+/** See <https://packslip.dev/release/v1/#matching-a-request>. */
+internal fun isRequested(
+  request: String?,
+  version: Version,
+  tag: String?,
+): Boolean =
+  when (request) {
+    null -> !version.isPrerelease
+    tag, tag?.removePrefix("v") -> true
+    else -> version.matches(request)
+  }
+
+/** Why none of [count] releases would do, having tried the newest of them. */
+internal fun nothingUsable(
+  reference: ProjectReference,
+  count: Int,
+) = DiscoveryException(
+  if (count > MAX_CANDIDATES) {
+    "None of the newest $MAX_CANDIDATES releases of $reference has anything for this device"
+  } else {
+    "No release of $reference has anything for this device"
+  },
+)
 
 public class DiscoveryException(
   message: String,

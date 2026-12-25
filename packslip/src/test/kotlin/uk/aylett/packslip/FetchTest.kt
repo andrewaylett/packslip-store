@@ -34,7 +34,7 @@ class FetchTest {
           length: Int,
         ) = length
       }
-    val e = assertThrows<IOException> { Fetcher { endless }.fetch("https://example.com/") }
+    val e = assertThrows<IOException> { Fetcher { _, _ -> endless }.fetch("https://example.com/") }
     assertEquals("https://example.com/ is too big", e.message)
   }
 }
