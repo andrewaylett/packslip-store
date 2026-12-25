@@ -17,6 +17,7 @@ package uk.aylett.packslip
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -28,8 +29,38 @@ import java.util.Base64
 /** Uses a real release, as there is no other way to get a signature that Sigstore vouches for. */
 class BundleVerifierTest {
   private val verifier = BundleVerifier.create()
-  private val bundle =
-    checkNotNull(javaClass.getResource("/bundles/hk-2.8.0.sigstore.json")).readText()
+  private val bundle = read("hk-2.8.0")
+
+  /** From a project on its own domain. */
+  private val packslip = read("packslip-1.12.2")
+
+  private fun read(name: String) =
+    checkNotNull(javaClass.getResource("/bundles/$name.sigstore.json")).readText()
+
+  private fun verifyListed(
+    project: String = "packslip.dev",
+    version: String = "1.12.2",
+    digest: String = PACKSLIP_DIGEST,
+  ): VerifiedRelease {
+    val listed =
+      ListedRelease(
+        Version.parse(version)!!,
+        tag = null,
+        bundleUrl = "https://example.com/bundle",
+        bundleDigest = digest,
+      )
+    val list =
+      ReleaseList(
+        project = ProjectName.parse(project),
+        expiresAt = Instant.MAX,
+        sequence = 1,
+        recommended = null,
+        releases = listOf(listed),
+        identity = SignerIdentity(SignerIdentity.Scheme.KEYLESS, "signer", "issuer", true),
+        anyDigest = digest,
+      )
+    return verifier.verifyListed(packslip.toByteArray(), listed, VerifiedList(list, null))
+  }
 
   @ParameterizedTest
   @ValueSource(strings = ["jdx/hk", "JDX/HK"])
@@ -56,6 +87,52 @@ class BundleVerifierTest {
   }
 
   @Test
+  fun `accepts a genuine release that was listed`() {
+    val release = verifyListed()
+    assertEquals("1.12.2", release.statement.version.toString())
+    assertNotNull(release.repositoryId)
+  }
+
+  @Test
+  fun `refuses a release that is not the one listed`() {
+    assertThrows<VerificationException> { verifyListed(project = "example.com") }
+    assertThrows<VerificationException> { verifyListed(version = "1.12.3") }
+    assertThrows<VerificationException> { verifyListed(digest = "0".repeat(64)) }
+  }
+
+  @Test
+  fun `does not take a release for a list`() {
+    val project = ProjectName.parse("packslip.dev")
+    assertThrows<VerificationException> { verifier.verifyList(packslip, project) }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = ["jdx/hk", "gitlab.com/jdx/hk"])
+  fun `refuses a list for a project on a forge`(name: String) {
+    assertThrows<VerificationException> { verifier.verifyList(packslip, ProjectName.parse(name)) }
+  }
+
+  @Test
+  fun `says that it cannot check a key`() {
+    val payload = payloadOf(packslip)
+    val changed = payload.decodeToString().replace("sigstore-oidc", "sigstore-key").toByteArray()
+    val keyed = packslip.replace(encode(payload), encode(changed))
+    val exception =
+      assertThrows<VerificationException> {
+        verifier.verify(keyed, ProjectName.parse("jdx/hk"))
+      }
+    assertTrue("own key" in exception.message!!, exception.message)
+  }
+
+  @Test
+  fun `refuses a bundle without a certificate`() {
+    val certificate = Regex("\"certificate\":\\s*\\{[^}]*}")
+    val keyed = certificate.replace(bundle, "\"publicKey\":{\"hint\":\"key\"}")
+    assertNotEquals(bundle, keyed)
+    assertThrows<VerificationException> { verifier.verify(keyed, ProjectName.parse("jdx/hk")) }
+  }
+
+  @Test
   fun `follows a renamed repository but not a replacement`() {
     val accepted = AcceptedRelease(verifier.verify(bundle, ProjectName.parse("jdx/hk")))
     val oldName = ProjectName.parse("jdx/old-name")
@@ -67,13 +144,14 @@ class BundleVerifierTest {
 
   @Test
   fun `refuses a changed statement`() {
-    val payload = Regex("\"payload\":\\s*\"([^\"]+)\"").find(bundle)!!.groupValues[1]
-    val statement = Base64.getDecoder().decode(payload).decodeToString()
-    val changed = statement.replace("2.8.0", "2.8.1")
-    val encoded = Base64.getEncoder().encodeToString(changed.toByteArray())
+    val payload = payloadOf(bundle)
+    val changed = payload.decodeToString().replace("2.8.0", "2.8.1").toByteArray()
     val exception =
       assertThrows<VerificationException> {
-        verifier.verify(bundle.replace(payload, encoded), ProjectName.parse("jdx/hk"))
+        verifier.verify(
+          bundle.replace(encode(payload), encode(changed)),
+          ProjectName.parse("jdx/hk"),
+        )
       }
     assertTrue(exception.message!!.startsWith("The signature is not valid"), exception.message)
   }
@@ -84,7 +162,16 @@ class BundleVerifierTest {
     assertThrows<VerificationException> { verifier.verify(text, ProjectName.parse("jdx/hk")) }
   }
 
+  private fun payloadOf(bundle: String): ByteArray {
+    val payload = Regex("\"payload\":\\s*\"([^\"]+)\"").find(bundle)!!.groupValues[1]
+    return Base64.getDecoder().decode(payload)
+  }
+
+  private fun encode(payload: ByteArray) = Base64.getEncoder().encodeToString(payload)
+
   private companion object {
+    private const val PACKSLIP_DIGEST =
+      "a4120ee31edb3ab8234bcb32053b6eb7546edc3925fa605cd8e81f4e74f9da3b"
     private val SIGNED_AT = Instant.parse("2026-10-20T19:21:06Z")
   }
 }

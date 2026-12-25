@@ -38,6 +38,9 @@ public enum class TrustChange {
 
   /** It says less about how its files were built. */
   PROVENANCE,
+
+  /** The list that it was found in is not signed as the last one was. */
+  LIST,
 }
 
 /**
@@ -50,6 +53,7 @@ public data class AcceptedRelease internal constructor(
   /** As it was called when the release was signed. */
   internal val project: ProjectName,
   internal val repositoryId: String?,
+  internal val issuer: String,
   internal val signer: String,
   internal val pinWorkflow: Boolean,
   internal val isRepackaged: Boolean,
@@ -66,6 +70,8 @@ public data class AcceptedRelease internal constructor(
   public constructor(release: VerifiedRelease) : this(
     project = release.statement.project,
     repositoryId = release.repositoryId,
+    issuer =
+      checkNotNull(release.statement.identity.issuer) { "Only keyless signers can be verified" },
     signer = release.statement.identity.keyId,
     pinWorkflow = release.statement.identity.pinWorkflow,
     isRepackaged = release.statement.isRepackaged,
@@ -79,15 +85,22 @@ public data class AcceptedRelease internal constructor(
   public fun changesIn(next: VerifiedRelease): Set<TrustChange> {
     val new = AcceptedRelease(next)
     return buildSet {
-      if (pinWorkflow && !new.pinWorkflow) {
-        add(TrustChange.WORKFLOW_UNPINNED)
-      } else if (new.pinWorkflow && !new.workflow.continues(workflow)) {
-        add(TrustChange.SIGNER)
-      }
+      addAll(new.signerChangesSince(this@AcceptedRelease))
       if (new.isRepackaged && !isRepackaged) add(TrustChange.REPACKAGED)
       if (new.dropsProvenanceOf(this@AcceptedRelease)) add(TrustChange.PROVENANCE)
     }
   }
+
+  private fun signerChangesSince(previous: AcceptedRelease): Set<TrustChange> =
+    when {
+      project.repository == null -> domainSigner.changesSince(previous.domainSigner)
+      previous.pinWorkflow && !pinWorkflow -> setOf(TrustChange.WORKFLOW_UNPINNED)
+      pinWorkflow && !workflow.continues(previous.workflow) -> setOf(TrustChange.SIGNER)
+      else -> emptySet()
+    }
+
+  private val domainSigner
+    get() = DomainSigner(issuer, signer, repositoryId, pinWorkflow)
 
   private val workflow
     get() = WorkflowSigner(signer, project, repositoryId)
@@ -105,6 +118,7 @@ public data class AcceptedRelease internal constructor(
     buildJsonObject {
       put("project", project.value)
       put("repository_id", repositoryId)
+      put("issuer", issuer)
       put("signer", signer)
       put("pin_workflow", pinWorkflow)
       put("repackaged", isRepackaged)
@@ -129,6 +143,8 @@ public data class AcceptedRelease internal constructor(
         AcceptedRelease(
           project = ProjectName.parse(fields.string("project")),
           repositoryId = fields.optionalString("repository_id"),
+          // We used to accept only what GitHub vouched for, so did not say so.
+          issuer = fields.optionalString("issuer") ?: GITHUB_ISSUER,
           signer = fields.string("signer"),
           pinWorkflow = fields.boolean("pin_workflow"),
           isRepackaged = fields.boolean("repackaged"),

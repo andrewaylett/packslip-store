@@ -242,6 +242,7 @@ private val TrustChange.explanation
       TrustChange.WORKFLOW_UNPINNED -> R.string.workflow_unpinned
       TrustChange.REPACKAGED -> R.string.repackaged
       TrustChange.PROVENANCE -> R.string.provenance_dropped
+      TrustChange.LIST -> R.string.list_signer_changed
     }
 
 @Preview

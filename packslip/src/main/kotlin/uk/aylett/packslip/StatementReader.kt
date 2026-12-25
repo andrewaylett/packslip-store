@@ -25,6 +25,7 @@ import java.time.OffsetDateTime
 
 private const val STATEMENT_TYPE = "https://in-toto.io/Statement/v1"
 private const val RELEASE_PREDICATE_TYPE = "https://packslip.dev/release/v1"
+private const val LIST_PREDICATE_TYPE = "https://packslip.dev/releases/v1"
 
 private val SHA256 = Regex("[0-9a-f]{64}")
 private val SHA512 = Regex("[0-9a-f]{128}")
@@ -74,30 +75,86 @@ internal class RequiredCommand(
   val minimum: String?,
 )
 
-internal fun readStatement(json: String): ReleaseStatement {
-  val element =
-    try {
-      Json.parseToJsonElement(json)
-    } catch (e: SerializationException) {
-      throw InvalidStatementException("The statement is not JSON", e)
+/** What every kind of statement has. */
+private class Envelope(
+  json: String,
+  predicateType: String,
+  description: String,
+) {
+  /** The SHA-256 of everything that the statement is about, by name. */
+  val digests: Map<String, String>
+  val predicate: JsonFields
+
+  init {
+    val element =
+      try {
+        Json.parseToJsonElement(json)
+      } catch (e: SerializationException) {
+        throw InvalidStatementException("The statement is not JSON", e)
+      }
+    val statement = JsonFields(element)
+    // These come first, so that another kind of statement is refused for being that.
+    statement.string("_type").let { checkThat(it == STATEMENT_TYPE) { "_type is “$it”" } }
+    statement.string("predicateType").let {
+      checkThat(it == predicateType) { "“$it” is not $description" }
     }
-  return readStatement(element)
+    digests = readDigests(statement)
+    predicate = statement.fields("predicate")
+    checkExtensions(predicate)
+  }
 }
 
-internal fun readStatement(json: JsonElement): ReleaseStatement {
-  val statement = JsonFields(json)
-  // These come first, so that another kind of statement is refused for being that.
-  statement.string("_type").let { checkThat(it == STATEMENT_TYPE) { "_type is “$it”" } }
-  statement.string("predicateType").let {
-    checkThat(it == RELEASE_PREDICATE_TYPE) { "“$it” is not a release" }
+internal fun readReleaseList(json: String): ReleaseList {
+  val envelope = Envelope(json, LIST_PREDICATE_TYPE, "a release list")
+  val predicate = envelope.predicate
+  val expiresAt = predicate.timestamp("expires_at")
+  checkThat(predicate.timestamp("generated_at") < expiresAt) { "The list expires before it starts" }
+  val releases =
+    predicate.requiredList("releases") { item, path ->
+      readListedRelease(JsonFields(item, path), envelope.digests)
+    }
+  checkUnique(releases.map { it.version }) { "The version $it is listed twice" }
+  val recommended = predicate.optionalString("latest")?.let(::readVersion)
+  checkThat(recommended == null || releases.any { it.version == recommended }) {
+    "The list recommends $recommended, which is not in it"
   }
-  val digests = readDigests(statement)
-  val predicate = statement.fields("predicate")
-  checkExtensions(predicate)
+  return ReleaseList(
+    project = readProject(predicate),
+    expiresAt = expiresAt,
+    sequence = predicate.size("sequence"),
+    recommended = recommended,
+    releases = releases,
+    identity = readIdentity(predicate.fields("identity")),
+    anyDigest = envelope.digests.values.firstOrNull() ?: invalid("The list is about nothing"),
+  )
+}
 
-  val project = predicate.string("project")
-  val version = predicate.string("version")
-  val publishedAt = predicate.string("published_at")
+private fun readListedRelease(
+  fields: JsonFields,
+  digests: Map<String, String>,
+): ListedRelease {
+  checkExtensions(fields)
+  readEvidence(fields)
+  fields.optionalBoolean("security")
+  fields.timestamp("published_at")
+  val version = readVersion(fields.string("version"))
+  val url = fields.string("packslip")
+  val status = fields.optionalString("status")
+  checkThat(status == null || status == "yanked") { "“$status” is not a status of a release" }
+  return ListedRelease(
+    version = version,
+    tag = fields.optionalString("tag"),
+    bundleUrl = url,
+    bundleDigest = digests[url] ?: invalid("The list has no digest for $version"),
+    isWithdrawn = status != null,
+    withdrawalReason = fields.optionalString("status_reason"),
+  )
+}
+
+internal fun readStatement(json: String): ReleaseStatement {
+  val envelope = Envelope(json, RELEASE_PREDICATE_TYPE, "a release")
+  val digests = envelope.digests
+  val predicate = envelope.predicate
   val source = predicate.optionalFields("source")
   source?.string("repo")
 
@@ -109,17 +166,12 @@ internal fun readStatement(json: JsonElement): ReleaseStatement {
   val described = declared.mapTo(mutableSetOf()) { it.artifact.name } + assets
   digests.keys.forEach { checkThat(it in described) { "Nothing describes the file “$it”" } }
 
-  predicate.list("evidence") { item, path ->
-    JsonFields(item, path).run {
-      string("kind")
-      optionalString("detail")
-    }
-  }
+  readEvidence(predicate)
 
   return ReleaseStatement(
-    project = ProjectName.of(project) ?: invalid("“$project” is not a project name"),
-    version = Version.parse(version) ?: invalid("The version “$version” is not semver"),
-    publishedAt = readTimestamp(publishedAt) ?: invalid("“$publishedAt” is not an RFC 3339 time"),
+    project = readProject(predicate),
+    version = readVersion(predicate.string("version")),
+    publishedAt = predicate.timestamp("published_at"),
     tag = source?.optionalString("tag"),
     notesUrl = predicate.optionalString("notes_url"),
     artifacts = declared.map { it.artifact },
@@ -127,6 +179,24 @@ internal fun readStatement(json: JsonElement): ReleaseStatement {
     identity = readIdentity(predicate.fields("identity")),
     isRepackaged = readIsRepackaged(predicate),
   )
+}
+
+private fun readProject(predicate: JsonFields): ProjectName {
+  val project = predicate.string("project")
+  return ProjectName.of(project) ?: invalid("“$project” is not a project name")
+}
+
+private fun readVersion(text: String): Version =
+  Version.parse(text) ?: invalid("The version “$text” is not semver")
+
+/** We have no use for this, but it still has to make sense. */
+private fun readEvidence(fields: JsonFields) {
+  fields.list("evidence") { item, path ->
+    JsonFields(item, path).run {
+      string("kind")
+      optionalString("detail")
+    }
+  }
 }
 
 private fun readDigests(statement: JsonFields): Map<String, String> {
@@ -256,6 +326,11 @@ private fun readIsRepackaged(predicate: JsonFields): Boolean {
     "repackager" -> true
     else -> invalid("“$value” cannot attest to a release")
   }
+}
+
+private fun JsonFields.timestamp(key: String): Instant {
+  val text = string(key)
+  return readTimestamp(text) ?: invalid("“$text” is not an RFC 3339 time")
 }
 
 private fun readTimestamp(text: String): Instant? {
