@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the app as we release it, except for its key and version, and checks on the device that adb
-# is connected to that it opens, and that it can find and verify our own latest release.
+# is connected to that it opens, that it can find and verify our own latest release, and that it
+# refreshes Sigstore's keys.
 set -euo pipefail
 
 package=uk.aylett.packslip.store
@@ -46,6 +47,26 @@ tap() {
   adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
 }
 
+# The app works without fresh keys, so it would not show that it cannot fetch any. It saves them only
+# once it has checked them. Only root can see that, which these emulators allow.
+check_keys() {
+  adb root
+  adb wait-for-device
+  for _ in {1..3}; do
+    if adb shell "test -s /data/data/$package/files/sigstore-keys/targets/trusted_root.json"; then
+      echo "The app refreshed Sigstore's keys."
+      return
+    fi
+    # The network may not have been ready. The app tries again when it is opened.
+    adb shell am force-stop "$package"
+    adb shell am start -W -n "$package/.MainActivity"
+    sleep 30
+  done
+  adb logcat -d -s SigstoreKeys
+  echo "::error::The app that we would release cannot refresh Sigstore's keys."
+  exit 1
+}
+
 tap 'class="android.widget.EditText"'
 sleep 2
 adb shell input text aylett/packslip-store
@@ -57,15 +78,18 @@ for _ in {1..20}; do
   screen > "$work/screen"
   if grep -qE 'text="Version [^"]* is available"' "$work/screen"; then
     echo "The app found and verified our latest release."
+    check_keys
     exit 0
   fi
   # GitHub limits anonymous requests by address, and its runners share theirs.
   if grep -q 'text="GitHub will not answer' "$work/screen"; then
     echo "::warning::GitHub is refusing requests, so we could not check that the app finds releases."
+    check_keys
     exit 0
   fi
-  # The emulator's network is not always ready. A real fault will still be there next time.
-  if grep -qE 'text="(Failed to connect|Unable to resolve host)' "$work/screen"; then
+  # The emulator's network is not always ready, and nor is GitHub. A real fault will still be there
+  # next time.
+  if grep -qE 'text="(Failed to connect|Unable to resolve host|https:[^"]* answered with 5)' "$work/screen"; then
     tap 'text="Check again"'
   fi
 done

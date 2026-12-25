@@ -23,7 +23,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.tryPerformAccessibilityChecks
-import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.apps.common.testing.accessibility.framework.AccessibilityCheckResult.AccessibilityCheckResultType
 import com.google.android.apps.common.testing.accessibility.framework.integrations.espresso.AccessibilityValidator
@@ -40,10 +39,9 @@ import uk.aylett.packslip.store.ui.theme.PackslipStoreTheme
 
 /**
  * Has Google's accessibility checks look at what is really on the screen. They cover contrast, the
- * size of buttons, and missing labels, but need Android 14.
+ * size of buttons, and missing labels.
  */
 @RunWith(Parameterized::class)
-@SdkSuppress(minSdkVersion = 34)
 class AccessibilityTest(
   private val night: String,
 ) {

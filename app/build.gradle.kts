@@ -1,11 +1,3 @@
-import com.android.build.api.instrumentation.AsmClassVisitorFactory
-import com.android.build.api.instrumentation.ClassContext
-import com.android.build.api.instrumentation.ClassData
-import com.android.build.api.instrumentation.InstrumentationParameters
-import com.android.build.api.instrumentation.InstrumentationScope
-import org.objectweb.asm.ClassVisitor
-import org.objectweb.asm.MethodVisitor
-import org.objectweb.asm.Opcodes
 import org.sonarqube.gradle.SonarExtension
 
 plugins {
@@ -39,8 +31,8 @@ android {
 
   defaultConfig {
     applicationId = "uk.aylett.packslip.store"
-    // Android 12 is the first version that lets an installer update an app without asking.
-    minSdk = 31
+    // Sigstore's library needs parts of Java that older versions do not have.
+    minSdk = 34
     targetSdk = 37
     versionCode = releaseVersion?.let(::versionCodeOf) ?: 1
     versionName = releaseVersion ?: "development"
@@ -79,7 +71,7 @@ android {
       excludes += listOf("META-INF/DEPENDENCIES", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
       // Bouncy Castle's licence has to go wherever its code does.
       merges += "META-INF/LICENSE.md"
-      // From two versions of a client that only fetches trusted roots, which we do not do.
+      // From two versions of the HTTP client that Sigstore's library fetches its keys with.
       pickFirsts += "mozilla/public-suffix-list.txt"
     }
   }
@@ -153,56 +145,6 @@ extensions.configure<SonarExtension> {
   }
 }
 
-/**
- * Sigstore's library calls `String.lines()`, which Android only has from version 14, and which
- * desugaring does not supply. This calls our own instead.
- */
-abstract class ReplaceStringLines : AsmClassVisitorFactory<InstrumentationParameters.None> {
-  override fun isInstrumentable(classData: ClassData) =
-    classData.className.startsWith("dev.sigstore.")
-
-  override fun createClassVisitor(
-    classContext: ClassContext,
-    nextClassVisitor: ClassVisitor,
-  ): ClassVisitor = StringLinesReplacer(nextClassVisitor)
-}
-
-class StringLinesReplacer(
-  next: ClassVisitor,
-) : ClassVisitor(Opcodes.ASM9, next) {
-  override fun visitMethod(
-    access: Int,
-    name: String?,
-    descriptor: String?,
-    signature: String?,
-    exceptions: Array<out String>?,
-  ): MethodVisitor =
-    object : MethodVisitor(
-      Opcodes.ASM9,
-      super.visitMethod(access, name, descriptor, signature, exceptions),
-    ) {
-      override fun visitMethodInsn(
-        opcode: Int,
-        owner: String,
-        name: String,
-        descriptor: String,
-        isInterface: Boolean,
-      ) {
-        if (owner == "java/lang/String" && name == "lines") {
-          super.visitMethodInsn(
-            Opcodes.INVOKESTATIC,
-            "uk/aylett/packslip/store/MissingFromAndroid",
-            "lines",
-            "(Ljava/lang/String;)Ljava/util/stream/Stream;",
-            false,
-          )
-        } else {
-          super.visitMethodInsn(opcode, owner, name, descriptor, isInterface)
-        }
-      }
-    }
-}
-
 /** Puts APKs where Android's plugin can find them. */
 abstract class CollectApks
   @Inject
@@ -234,9 +176,5 @@ androidComponents {
         }
       test.sources.assets?.addGeneratedSourceDirectory(collect, CollectApks::assets)
     }
-    variant.instrumentation.transformClassesWith(
-      ReplaceStringLines::class.java,
-      InstrumentationScope.ALL,
-    ) {}
   }
 }
