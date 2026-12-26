@@ -25,7 +25,7 @@ These projects all publish apps that it can install:
 | `aylett/puzzles-android` | Puzzles |
 | `aylett/syncthing-android` | Syncthing |
 
-Add `aylett/packslip-store` first, and install it from there, so that the app keeps itself up to date.
+The app is already on its own list, so that it keeps itself up to date.
 
 You can add a version after an `@`, as in mise. The `packslip:` prefix is optional.
 
@@ -54,7 +54,8 @@ notifications, one tells you when an update is waiting for you.
 At most once a day, when it checks a release, the app also asks Sigstore for its latest keys. If it
 cannot get them, it carries on with the ones that it has.
 
-Removing a project stops its updates, but does not uninstall its app.
+Removing a project stops its updates, but does not uninstall its app. Packslip Store always lists its
+own project, so that it can update itself, and that one cannot be removed.
 
 To tell whether an app is still installed, Packslip Store has permission to see which apps are on the
 device. It only asks about the ones that it installed.

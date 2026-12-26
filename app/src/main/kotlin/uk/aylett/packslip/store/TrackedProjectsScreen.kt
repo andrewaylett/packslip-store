@@ -237,7 +237,9 @@ private fun TrackedProjectRow(
 
         ReleaseStatus.Checking, is ReleaseStatus.Installing -> {}
       }
-      ProjectButton(R.string.remove, name, onRemove)
+      if (!project.isOwn) {
+        ProjectButton(R.string.remove, name, onRemove)
+      }
     }
   }
 }

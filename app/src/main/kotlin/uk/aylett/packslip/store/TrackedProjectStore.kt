@@ -29,21 +29,21 @@ import java.io.FileNotFoundException
 data class InstalledApp(
   val packageName: String,
   val version: Version,
-  /** What to compare the next release with. */
-  val accepted: AcceptedRelease,
+  /** What to compare the next release with, unless we did not install this ourselves. */
+  val accepted: AcceptedRelease?,
 ) {
   fun toJson(): JSONObject =
     JSONObject()
       .put("package", packageName)
       .put("version", version.toString())
-      .put("accepted", JSONObject(accepted.toJson()))
+      .put("accepted", accepted?.let { JSONObject(it.toJson()) })
 
   companion object {
     fun fromJson(json: JSONObject) =
       InstalledApp(
         packageName = json.getString("package"),
         version = checkNotNull(Version.parse(json.getString("version"))),
-        accepted = AcceptedRelease.fromJson(json.getJSONObject("accepted").toString()),
+        accepted = json.optJSONObject("accepted")?.let { AcceptedRelease.fromJson(it.toString()) },
       )
   }
 }

@@ -27,6 +27,7 @@ import uk.aylett.packslip.BundleVerifier
 import uk.aylett.packslip.HttpFetcher
 import uk.aylett.packslip.ReleaseFinder
 import uk.aylett.packslip.SigstoreKeys
+import uk.aylett.packslip.Version
 import java.io.File
 import java.security.Security
 
@@ -77,9 +78,16 @@ class PackslipStoreApplication : Application() {
           ->
           finder.findAmong(versions, reference, accepted, list, isUsable)
         },
+        ownApp = ownApp(),
       )
     UpdateJob.schedule(this)
   }
+
+  private fun ownApp() =
+    OwnApp(
+      packageName,
+      packageManager.getPackageInfo(packageName, 0).versionName?.let(Version::parse),
+    )
 
   /** This needs permission to see other apps, even the ones that we installed. */
   internal fun isPresent(packageName: String) =
