@@ -78,8 +78,8 @@ class PackslipStoreApplication : Application() {
     UpdateJob.schedule(this)
   }
 
-  /** Android lets us see the apps that we installed, without permission to see the others. */
-  private fun isPresent(packageName: String) =
+  /** This needs permission to see other apps, even the ones that we installed. */
+  internal fun isPresent(packageName: String) =
     try {
       packageManager.getPackageInfo(packageName, 0)
       true

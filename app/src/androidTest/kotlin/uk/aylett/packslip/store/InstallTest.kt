@@ -84,7 +84,8 @@ class InstallTest {
         store = TrackedProjectStore(folder.root.resolve("projects")),
         scope = scope,
         installApk = installer::install,
-        isPresent = { true },
+        // Some tests pretend to have installed an app. For the rest, we have to ask Android.
+        isPresent = { it == installed("1.0.0").packageName || application.isPresent(it) },
         onApprovalNeeded = {},
         onUpdateFailed = application.notifications::sayFailed,
         correctCase = { it },
@@ -228,6 +229,9 @@ class InstallTest {
       install()
       answer("Install")
       waitForInstall("1.0.0")
+      // Looking again must not offer what has just been installed.
+      projects.check(reference).join()
+      assertEquals(ReleaseStatus.UpToDate, project().status)
     }
     offer("1.1.0")
     runBlocking {
