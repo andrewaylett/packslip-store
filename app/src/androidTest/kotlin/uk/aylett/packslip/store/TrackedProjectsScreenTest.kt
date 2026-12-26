@@ -25,6 +25,8 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -42,6 +44,7 @@ class TrackedProjectsScreenTest {
 
   private val projects = mutableStateListOf<TrackedProject>()
   private val installs = mutableListOf<ProjectReference>()
+  private var refreshes = 0
   private var link by mutableStateOf<String?>(null)
 
   @Before
@@ -53,6 +56,7 @@ class TrackedProjectsScreenTest {
         onRemove = { reference -> projects.removeAll { it.reference == reference } },
         onCheck = {},
         onInstall = { installs += it },
+        onRefresh = { refreshes++ },
         link = link,
         onLinkTaken = { link = null },
       )
@@ -75,6 +79,17 @@ class TrackedProjectsScreenTest {
 
     compose.onNodeWithText("Remove").performClick()
     compose.onNodeWithText("No apps are being tracked yet.").assertIsDisplayed()
+  }
+
+  @Test
+  fun pullingDownRefreshes() {
+    projects += TrackedProject(reference)
+    // From below the list, which is much shorter than the screen.
+    compose.onNodeWithText("Remove").performTouchInput {
+      swipeDown(startY = bottom * 3, endY = bottom * 20)
+    }
+    compose.waitForIdle()
+    assertEquals(1, refreshes)
   }
 
   @Test

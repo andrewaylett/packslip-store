@@ -105,6 +105,7 @@ class AccessibilityTest(
             onRemove = {},
             onCheck = {},
             onInstall = {},
+            onRefresh = {},
           )
         }
       }
