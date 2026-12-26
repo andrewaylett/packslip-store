@@ -29,6 +29,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import uk.aylett.packslip.AcceptedList
+import uk.aylett.packslip.AcceptedRelease
 import uk.aylett.packslip.FoundRelease
 import uk.aylett.packslip.ListedRelease
 import uk.aylett.packslip.ProjectName
@@ -61,6 +62,7 @@ class TrackedProjectsTest {
     findList: () -> VerifiedList? = { null },
     findRelease: () -> FoundRelease = { throw IOException("offline") },
     findAmong: (Set<Version>, (ReleaseStatement) -> Boolean) -> VerifiedRelease? = { _, _ -> null },
+    ownApp: OwnApp? = null,
     block: suspend (TrackedProjects) -> Unit,
   ) = runBlocking {
     val job = Job()
@@ -81,6 +83,7 @@ class TrackedProjectsTest {
         findRelease = { _, _, _, _ -> findRelease() },
         findAmong = { versions, _, _, _, isUsable -> findAmong(versions, isUsable) },
         now = { now },
+        ownApp = ownApp,
       )
     withTimeout(30_000) { block(projects) }
     // Everything has to be saved before the next process starts.
@@ -140,6 +143,68 @@ class TrackedProjectsTest {
       it.add(pinned)
       it.waitFor(TrackedProject(pinned, installed("1.0.0"), OFFLINE))
     }
+  }
+
+  private fun running(version: String) = OwnApp("com.example.store", Version.parse(version))
+
+  private fun own(
+    version: String,
+    accepted: AcceptedRelease? = null,
+  ) = InstalledApp("com.example.store", Version.parse(version)!!, accepted)
+
+  @Test
+  fun alwaysListsItself() {
+    val listed = TrackedProject(OWN_PROJECT, own("1.0.0"))
+    withProjects(ownApp = running("1.0.0")) {
+      it.waitFor(listed)
+      it.remove(OWN_PROJECT)
+      it.add(reference).join()
+      it.waitFor(listed, TrackedProject(reference, status = OFFLINE))
+    }
+    // What was saved has no signer to compare with.
+    withProjects { it.waitFor(listed, TrackedProject(reference)) }
+  }
+
+  @Test
+  fun addsItselfToAnExistingList() {
+    withProjects { it.add(reference).join() }
+    withProjects(ownApp = running("1.0.0")) {
+      it.waitFor(TrackedProject(OWN_PROJECT, own("1.0.0")), TrackedProject(reference))
+    }
+  }
+
+  @Test
+  fun doesNotListItselfTwice() {
+    val added = ProjectReference.parse("Aylett/Packslip-Store@1")
+    withProjects { it.add(added).join() }
+    withProjects(ownApp = running("1.0.0")) {
+      it.waitFor(TrackedProject(added, own("1.0.0")))
+    }
+  }
+
+  @Test
+  fun keepsWhomItTrustedWhenItsVersionChanges() {
+    val accepted = installed("1.0.0").accepted
+    withProjects(ownApp = running("1.0.0")) {
+      it.onInstalled(OWN_PROJECT.project, own("1.0.0", accepted)).join()
+    }
+    // As if the user had installed it by hand.
+    withProjects(ownApp = running("1.1.0")) {
+      it.waitFor(TrackedProject(OWN_PROJECT, own("1.1.0", accepted)))
+    }
+  }
+
+  @Test
+  fun doesNotOfferItsOwnVersionAgain() {
+    withProjects(findRelease = { FoundRelease(release("1.0.0")) }, ownApp = running("1.0.0")) {
+      it.check(OWN_PROJECT).join()
+      it.waitFor(TrackedProject(OWN_PROJECT, own("1.0.0"), ReleaseStatus.UpToDate))
+    }
+  }
+
+  @Test
+  fun doesNotClaimAVersionForADevelopmentBuild() {
+    withProjects(ownApp = running("development")) { it.waitFor(TrackedProject(OWN_PROJECT)) }
   }
 
   private suspend fun TrackedProjects.addInstalled() {

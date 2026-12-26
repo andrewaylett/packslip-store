@@ -57,6 +57,23 @@ data class TrackedProject(
   val acceptedList: AcceptedList? = null,
   /** What the project's list says about the installed version, if it has been withdrawn. */
   val withdrawal: ListedRelease? = null,
+) {
+  /** Whether this is our own project, which is always listed. */
+  val isOwn: Boolean
+    get() = reference.project.isSameAs(OWN_PROJECT.project)
+}
+
+/** Where our own releases come from. */
+val OWN_PROJECT = ProjectReference.parse("packslip:aylett/packslip-store")
+
+/**
+ * This app, as it is on the device.
+ *
+ * @param version null for a development build
+ */
+data class OwnApp(
+  val packageName: String,
+  val version: Version?,
 )
 
 sealed interface ReleaseStatus {
@@ -116,6 +133,7 @@ sealed interface ReleaseStatus {
  * @param onUpdateFailed is told why an automatic update failed, unless that might pass by itself.
  *   This happens once for each problem, and not every day until it is solved.
  * @param scope has to use the main thread, which is what stops changes from overlapping
+ * @param ownApp if given, its project is listed even though the user never asked for it
  */
 class TrackedProjects(
   private val store: TrackedProjectStore,
@@ -140,13 +158,37 @@ class TrackedProjects(
     (ReleaseStatement) -> Boolean,
   ) -> VerifiedRelease?,
   private val now: () -> Instant = Instant::now,
+  private val ownApp: OwnApp? = null,
 ) {
   private val saving = Mutex()
   private val state = MutableStateFlow<List<TrackedProject>>(emptyList())
   val all: StateFlow<List<TrackedProject>> = state.asStateFlow()
 
   private val loading =
-    scope.launch { state.value = withContext(Dispatchers.IO) { store.load() } }
+    scope.launch {
+      val loaded = withContext(Dispatchers.IO) { store.load() }
+      state.value = ownApp?.let { loaded.including(it) } ?: loaded
+    }
+
+  /**
+   * Adds our own project if it is missing, and notes which version of it is running. That may not be
+   * one that we installed, but whatever we trusted to sign the last one that we did still counts.
+   */
+  private fun List<TrackedProject>.including(app: OwnApp): List<TrackedProject> {
+    val listed = find(TrackedProject::isOwn)
+    val project = listed ?: TrackedProject(OWN_PROJECT)
+    val version = app.version
+    val current =
+      if (version == null) {
+        project
+      } else {
+        project.copy(
+          installed = InstalledApp(app.packageName, version, project.installed?.accepted),
+          seen = project.seen.filter { it.version > version },
+        )
+      }
+    return if (listed == null) listOf(current) + this else map { if (it == listed) current else it }
+  }
 
   /** Asking for a project again replaces it, which is how to change the version. */
   fun add(reference: ProjectReference): Job {
@@ -184,9 +226,11 @@ class TrackedProjects(
       reference.project
     }
 
-  /** Forgets whom we trusted to sign the project, but leaves its app alone. */
+  /**
+   * Forgets whom we trusted to sign the project, but leaves its app alone. Our own project stays.
+   */
   fun remove(reference: ProjectReference) {
-    change { projects -> projects.filterNot { it.reference == reference } }
+    change { projects -> projects.filterNot { it.reference == reference && !it.isOwn } }
   }
 
   fun check(reference: ProjectReference): Job =

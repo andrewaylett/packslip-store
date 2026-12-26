@@ -93,6 +93,13 @@ class TrackedProjectsScreenTest {
   }
 
   @Test
+  fun doesNotOfferToRemoveItself() {
+    projects += TrackedProject(OWN_PROJECT, status = ReleaseStatus.UpToDate)
+    compose.onNodeWithText("Check again").assertIsDisplayed()
+    compose.onNodeWithText("Remove").assertDoesNotExist()
+  }
+
+  @Test
   fun explainsWhatIsWrongWithAReference() {
     add("nonsense")
     compose.onNodeWithText("is not a project", substring = true).assertIsDisplayed()

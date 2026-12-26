@@ -46,6 +46,12 @@ sign for a project. Writing our own would be less code to ship, and more to get 
 - **Projects that sign with a key of their own are refused.** The user would have to supply the public
   key, and sigstore-java only verifies keyless signatures.
 
+## Its own entry
+
+- **The store is always in its own list**, however it was installed, and cannot be removed. It takes
+  its version from Android, as we may not have been the one that installed it. We then have no signer
+  to compare with, so trust the next release as we would the first of any project.
+
 ## Finding releases
 
 - **GitHub answers 60 anonymous requests an hour**, for everything behind one address. So we ask only
