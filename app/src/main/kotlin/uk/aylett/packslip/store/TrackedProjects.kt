@@ -57,6 +57,8 @@ data class TrackedProject(
   val acceptedList: AcceptedList? = null,
   /** What the project's list says about the installed version, if it has been withdrawn. */
   val withdrawal: ListedRelease? = null,
+  /** Whether we may install updates without being asked. We look for them either way. */
+  val automaticUpdates: Boolean = true,
 ) {
   /** Whether this is our own project, which is always listed. */
   val isOwn: Boolean
@@ -233,6 +235,16 @@ class TrackedProjects(
     change { projects -> projects.filterNot { it.reference == reference && !it.isOwn } }
   }
 
+  fun setAutomaticUpdates(
+    reference: ProjectReference,
+    enabled: Boolean,
+  ): Job =
+    change { projects ->
+      projects.map {
+        if (it.reference == reference) it.copy(automaticUpdates = enabled) else it
+      }
+    }
+
   fun check(reference: ProjectReference): Job =
     scope.launch {
       loading.join()
@@ -286,8 +298,8 @@ class TrackedProjects(
     }
 
   /**
-   * Updates whatever the user has installed, except to releases that need their approval, or that
-   * we have only just seen.
+   * Checks whatever the user has installed, and updates what they let us, except to releases that
+   * need their approval, or that we have only just seen.
    */
   fun updateAll(): Job =
     scope.launch {
@@ -295,11 +307,13 @@ class TrackedProjects(
       // One at a time, as nobody is waiting.
       for (reference in state.value.filter(::isInstalled).map(TrackedProject::reference)) {
         check(reference).join()
-        val update = findUpdate(reference)
+        val isWanted = find(reference)?.automaticUpdates == true
+        val update = if (isWanted) findUpdate(reference) else null
         val project = find(reference) ?: continue
         when (val status = project.status) {
           is ReleaseStatus.Available -> {
-            if (status == update) {
+            // The user may have switched it off while we were looking.
+            if (status == update && project.automaticUpdates) {
               // The last attempt at this version may have failed, and this one may do so again.
               if (project.reportedFailure != status.version) forgetFailure(project)
               if (status.changes.isEmpty()) {

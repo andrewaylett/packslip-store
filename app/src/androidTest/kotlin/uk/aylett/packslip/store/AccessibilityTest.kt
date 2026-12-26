@@ -99,6 +99,8 @@ class AccessibilityTest(
                 ProjectReference.parse("owner/repo$index"),
                 installed("1.0.0"),
                 status,
+                // Both ways that the switch can look
+                automaticUpdates = index % 2 == 0,
               )
             },
             onAdd = {},
@@ -106,6 +108,7 @@ class AccessibilityTest(
             onCheck = {},
             onInstall = {},
             onRefresh = {},
+            onSetAutomaticUpdates = { _, _ -> },
           )
         }
       }

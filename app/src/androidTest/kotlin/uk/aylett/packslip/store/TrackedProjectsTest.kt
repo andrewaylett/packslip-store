@@ -24,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -236,6 +237,38 @@ class TrackedProjectsTest {
     }
     assertEquals(listOf("1.1.0"), installs)
     assertEquals(emptyList<ProjectName>(), approvals)
+  }
+
+  @Test
+  fun leavesAnAppWithAutomaticUpdatesOffToTheUser() {
+    val changed =
+      release("1.1.0").let { it.copy(statement = it.statement.copy(isRepackaged = true)) }
+    var latest = release("1.1.0")
+    withProjects(findRelease = { FoundRelease(latest) }) {
+      it.addInstalled()
+      it.setAutomaticUpdates(reference, false).join()
+      it.updateAll().join()
+      it.updateAfter(Duration.ofDays(1))
+      // It is still offered.
+      assertTrue(
+        it.all.value
+          .single()
+          .status is ReleaseStatus.Available,
+      )
+      latest = changed
+      it.updateAfter(Duration.ofDays(1))
+    }
+    assertEquals(emptyList<String>(), installs)
+    assertEquals(emptyList<ProjectName>(), approvals)
+    // It stays off until the user says otherwise, and then what we saw meanwhile counts.
+    latest = release("1.1.0")
+    withProjects(findRelease = { FoundRelease(latest) }) {
+      it.updateAll().join()
+      assertEquals(emptyList<String>(), installs)
+      it.setAutomaticUpdates(reference, true).join()
+      it.updateAll().join()
+    }
+    assertEquals(listOf("1.1.0"), installs)
   }
 
   @Test

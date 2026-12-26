@@ -20,8 +20,11 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -57,6 +60,10 @@ class TrackedProjectsScreenTest {
         onCheck = {},
         onInstall = { installs += it },
         onRefresh = { refreshes++ },
+        onSetAutomaticUpdates = { reference, enabled ->
+          val index = projects.indexOfFirst { it.reference == reference }
+          projects[index] = projects[index].copy(automaticUpdates = enabled)
+        },
         link = link,
         onLinkTaken = { link = null },
       )
@@ -97,6 +104,21 @@ class TrackedProjectsScreenTest {
     projects += TrackedProject(OWN_PROJECT, status = ReleaseStatus.UpToDate)
     compose.onNodeWithText("Check again").assertIsDisplayed()
     compose.onNodeWithText("Remove").assertDoesNotExist()
+  }
+
+  @Test
+  fun switchesAutomaticUpdatesForOneAppOnly() {
+    val other = ProjectReference.parse("owner/other")
+    projects += listOf(TrackedProject(reference), TrackedProject(other))
+    val switch =
+      compose.onNodeWithContentDescription("Update automatically: github.com/owner/repo")
+    switch.assertIsOn().performClick()
+    switch.assertIsOff()
+    assertEquals(
+      listOf(false, true),
+      projects.map(TrackedProject::automaticUpdates),
+    )
+    switch.performClick().assertIsOn()
   }
 
   @Test
