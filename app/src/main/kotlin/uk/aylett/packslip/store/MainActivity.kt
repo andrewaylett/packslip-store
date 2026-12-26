@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
           onRemove = trackedProjects::remove,
           onCheck = trackedProjects::check,
           onInstall = ::install,
+          onRefresh = trackedProjects::checkAll,
           link = link,
           onLinkTaken = { link = null },
         )

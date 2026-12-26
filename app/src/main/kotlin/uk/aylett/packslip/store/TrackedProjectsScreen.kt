@@ -30,11 +30,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +59,7 @@ import uk.aylett.packslip.TrustChange
 import uk.aylett.packslip.store.ui.theme.PackslipStoreTheme
 import java.time.Instant
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrackedProjectsScreen(
   projects: List<TrackedProject>,
@@ -64,6 +67,7 @@ fun TrackedProjectsScreen(
   onRemove: (ProjectReference) -> Unit,
   onCheck: (ProjectReference) -> Unit,
   onInstall: (ProjectReference) -> Unit,
+  onRefresh: () -> Unit,
   link: String? = null,
   onLinkTaken: () -> Unit = {},
 ) {
@@ -82,14 +86,24 @@ fun TrackedProjectsScreen(
       if (projects.isEmpty()) {
         Text(stringResource(R.string.nothing_tracked))
       } else {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-          items(projects, key = { it.reference.toString() }) { project ->
-            TrackedProjectRow(
-              project,
-              onRemove = { onRemove(project.reference) },
-              onCheck = { onCheck(project.reference) },
-              onInstall = { onInstall(project.reference) },
-            )
+        PullToRefreshBox(
+          isRefreshing = projects.any { it.status == ReleaseStatus.Checking },
+          onRefresh = onRefresh,
+          modifier = Modifier.weight(1f),
+        ) {
+          // It fills the box, so that the user can pull from below a short list.
+          LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+          ) {
+            items(projects, key = { it.reference.toString() }) { project ->
+              TrackedProjectRow(
+                project,
+                onRemove = { onRemove(project.reference) },
+                onCheck = { onCheck(project.reference) },
+                onInstall = { onInstall(project.reference) },
+              )
+            }
           }
         }
       }
@@ -318,6 +332,7 @@ private fun TrackedProjectsScreenPreview() {
       onRemove = {},
       onCheck = {},
       onInstall = {},
+      onRefresh = {},
     )
   }
 }
