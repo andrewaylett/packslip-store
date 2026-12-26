@@ -46,6 +46,10 @@ android {
     release {
       isMinifyEnabled = true
       isShrinkResources = true
+      // Otherwise the APK holds the commit's hash, and no two commits build the same one. The release
+      // workflow relies on that to see whether the app has changed. A release's tag and signature
+      // still say which commit it came from.
+      vcsInfo.include = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       if (testMinified) {
         // Never the real key: this only has to be installable.
