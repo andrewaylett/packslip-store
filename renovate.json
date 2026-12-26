@@ -1,7 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": [
+    "GitHub's auto-merge leaves our pull requests waiting, so Renovate queues them itself"
+  ],
   "extends": [
     "config:recommended",
     "github>andrewaylett/renovate-config"
-  ]
+  ],
+  "platformAutomerge": false
 }
