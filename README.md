@@ -56,6 +56,9 @@ cannot get them, it carries on with the ones that it has.
 
 Removing a project stops its updates, but does not uninstall its app.
 
+To tell whether an app is still installed, Packslip Store has permission to see which apps are on the
+device. It only asks about the ones that it installed.
+
 ### Limits
 
 - Projects on GitLab do not work, because Packslip does not say how to find their releases.

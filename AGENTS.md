@@ -107,6 +107,10 @@ packslip 1.12.2 and mise 2026.12.16.
 - **The first install of an app always asks the user.** Later updates need not, if this app was the
   one that installed it and the update targets a recent enough SDK. That minimum rises with each
   Android release, so always be ready for `STATUS_PENDING_USER_ACTION`.
+- **Installing an app does not let us see it.** Without `QUERY_ALL_PACKAGES`, Android says that it is
+  not there, and we would offer it again. A `<queries>` element would have to name the packages, which
+  we do not know in advance, or else miss apps that the launcher does not show. Tests that stub out
+  the question cannot notice.
 - **The answer to an install can outlive our process.** Whatever we need to remember about the release
   goes with the request, and comes back to `InstallReceiver`.
 - **An update must be of the same package** as the last install, or a project could swap in another
