@@ -115,8 +115,9 @@ do not work there.
 
 ## Releases
 
-`.github/workflows/release.yml` runs every night at 03:22 UTC. If anything that goes into the app has
-changed since the last release, it builds a signed APK and publishes it as a
+`.github/workflows/release.yml` runs every night at 03:22 UTC. It builds the app as the last release
+was numbered, and if anything but the signature differs from that release's APK, it builds a signed
+APK and publishes it as a
 [GitHub release](https://github.com/aylett/packslip-store/releases), along with a Packslip manifest.
 The app can therefore [keep itself up to date](#using-it). To release without waiting for the night:
 

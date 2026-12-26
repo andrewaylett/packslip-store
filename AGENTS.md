@@ -150,6 +150,10 @@ packslip 1.12.2 and mise 2026.12.16.
 - **We release nightly, not on every merge**, so that a flurry of merges makes one release. Bigger
   batches in the merge queue would hold up a lone pull request, and cancelling releases in progress
   could stop one halfway through publishing.
+- **We release when the APK changes**, not when certain files do, as a list of paths has to guess what
+  goes into the app. So the release build has to stay reproducible. If it stops being so, we release
+  every night. A new compiler that changes the APK is a release too, and so is a comment that moves
+  lines, as R8 puts a hash of its line numbers in the code.
 - **The signing key is only in the `release` environment**, and only one job of one workflow names
   that. The build and its plugins never see it.
 - **What we release is minified**, and Sigstore's library finds much of itself by reflection. So the

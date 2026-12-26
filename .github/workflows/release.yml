@@ -26,42 +26,65 @@ jobs:
     - name: Check out repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
-        # The last release's commit is needed, to see what has changed since.
-        fetch-depth: 0
         persist-credentials: false
 
-    - name: Decide whether to release
-      id: plan
+    - name: Set up Java
+      uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+
+    - name: Set up Android SDK
+      uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+
+    # Apart from the build steps, so that the build and its plugins do not see the token.
+    - name: Fetch the last release
+      id: last
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        previous=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[].tagName')
-        if [[ -n $previous ]] && git diff --quiet "$previous" HEAD -- \
-          app packslip gradle ./*.gradle.kts gradle.properties \
-          ':!*/src/test' ':!*/src/androidTest'
-        then
-          echo "Nothing in the app has changed since $previous: nothing to release." \
-            | tee -a "$GITHUB_STEP_SUMMARY"
-          exit 0
+        tag=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[].tagName')
+        if [[ -n $tag ]]; then
+          gh release download "$tag" --pattern packslip-store.apk --dir "$RUNNER_TEMP/last"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
         fi
 
+    # The build is reproducible, so building now with the last release's version gives the APK that
+    # was released, apart from its signature, unless the app has changed.
+    - name: Compare with the last release
+      id: compare
+      env:
+        LAST: ${{ steps.last.outputs.tag }}
+      run: |
+        if [[ -n $LAST ]]; then
+          ./gradlew :app:assembleRelease "-PreleaseVersion=$LAST"
+          unzip -q "$RUNNER_TEMP/last/packslip-store.apk" -d "$RUNNER_TEMP/released"
+          unzip -q app/build/outputs/apk/release/app-release-unsigned.apk -d "$RUNNER_TEMP/rebuilt"
+          rm -f "$RUNNER_TEMP"/released/META-INF/{MANIFEST.MF,*.SF,*.RSA}
+
+          # diff exits with 1 for a difference, and with more if it could not compare.
+          status=0
+          diff -rq "$RUNNER_TEMP/released" "$RUNNER_TEMP/rebuilt" || status=$?
+          if (( status == 0 )); then
+            echo "The app is the same as in $LAST: nothing to release." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          elif (( status > 1 )); then
+            exit "$status"
+          fi
+        fi
+        echo "changed=true" >> "$GITHUB_OUTPUT"
+
+    - name: Choose the version
+      id: plan
+      if: steps.compare.outputs.changed
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
         # YYYY.MMDD.N, where N counts the day's releases from 1.
         today=$(date --utc +%Y.%-m%d)
         last=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$today." \
           --jq '[.[].ref | split(".") | last | tonumber] | max // 0')
         echo "version=$today.$((last + 1))" >> "$GITHUB_OUTPUT"
-
-    - name: Set up Java
-      if: steps.plan.outputs.version
-      uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
-
-    - name: Set up Android SDK
-      if: steps.plan.outputs.version
-      uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
-
-    - name: Set up Gradle
-      if: steps.plan.outputs.version
-      uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
 
     - name: Build
       if: steps.plan.outputs.version
