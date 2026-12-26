@@ -23,10 +23,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -34,6 +36,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -46,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -69,6 +73,7 @@ fun TrackedProjectsScreen(
   onCheck: (ProjectReference) -> Unit,
   onInstall: (ProjectReference) -> Unit,
   onRefresh: () -> Unit,
+  onSetAutomaticUpdates: (ProjectReference, Boolean) -> Unit,
   link: String? = null,
   onLinkTaken: () -> Unit = {},
 ) {
@@ -103,6 +108,7 @@ fun TrackedProjectsScreen(
                 onRemove = { onRemove(project.reference) },
                 onCheck = { onCheck(project.reference) },
                 onInstall = { onInstall(project.reference) },
+                onSetAutomaticUpdates = { onSetAutomaticUpdates(project.reference, it) },
               )
             }
           }
@@ -212,6 +218,7 @@ private fun TrackedProjectRow(
   onRemove: () -> Unit,
   onCheck: () -> Unit,
   onInstall: () -> Unit,
+  onSetAutomaticUpdates: (Boolean) -> Unit,
 ) {
   val name = project.reference.toString().removePrefix("packslip:")
   Column(modifier = Modifier.fillMaxWidth()) {
@@ -223,6 +230,7 @@ private fun TrackedProjectRow(
       Text(withdrawalText(it), color = MaterialTheme.colorScheme.error)
     }
     Status(project.status)
+    AutomaticUpdates(name, project.automaticUpdates, onSetAutomaticUpdates)
     Row {
       when (val status = project.status) {
         is ReleaseStatus.Available -> {
@@ -248,6 +256,30 @@ private fun TrackedProjectRow(
 private fun withdrawalText(withdrawal: ListedRelease): String {
   val reason = withdrawal.withdrawalReason ?: return stringResource(R.string.withdrawn)
   return stringResource(R.string.withdrawn_because, reason)
+}
+
+/** The label is part of the switch, so that tapping it works too. */
+@Composable
+private fun AutomaticUpdates(
+  project: String,
+  enabled: Boolean,
+  onChange: (Boolean) -> Unit,
+) {
+  val text = stringResource(R.string.automatic_updates)
+  val description = stringResource(R.string.button_for_project, text, project)
+  Row(
+    modifier =
+      Modifier
+        .fillMaxWidth()
+        .toggleable(value = enabled, role = Role.Switch, onValueChange = onChange)
+        .semantics { contentDescription = description }
+        .heightIn(min = 48.dp),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(text)
+    Switch(checked = enabled, onCheckedChange = null)
+  }
 }
 
 /** Every project has the same buttons, so a screen reader has to say which one this is for. */
@@ -346,6 +378,7 @@ private fun TrackedProjectsScreenPreview() {
       onCheck = {},
       onInstall = {},
       onRefresh = {},
+      onSetAutomaticUpdates = { _, _ -> },
     )
   }
 }

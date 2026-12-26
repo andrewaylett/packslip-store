@@ -73,6 +73,7 @@ class TrackedProjectStore(
           } ?: emptyList(),
         reportedFailure = project.optString("reportedFailure").ifEmpty { null },
         acceptedList = project.optJSONObject("list")?.let { AcceptedList.fromJson(it.toString()) },
+        automaticUpdates = project.optBoolean("automaticUpdates", true),
       )
     }
   }
@@ -86,7 +87,8 @@ class TrackedProjectStore(
           .put("installed", project.installed?.toJson())
           .put("seen", JSONArray(project.seen.map(Sighting::toJson)))
           .put("reportedFailure", project.reportedFailure)
-          .put("list", project.acceptedList?.let { JSONObject(it.toJson()) }),
+          .put("list", project.acceptedList?.let { JSONObject(it.toJson()) })
+          .put("automaticUpdates", project.automaticUpdates),
       )
     }
     val stream = file.startWrite()

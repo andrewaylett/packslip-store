@@ -67,6 +67,18 @@ check_keys() {
   exit 1
 }
 
+# Scrolls towards the end of the list, as uiautomator only sees what is on the screen.
+scroll() {
+  local x1 y1 x2 y2
+  read -r x1 y1 x2 y2 < <(
+    screen | grep -m 1 'scrollable="true"' |
+      sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/'
+  ) || return 0
+  # Slowly, so that it does not carry on past what we want to see.
+  adb shell input swipe $(((x1 + x2) / 2)) $((y2 - (y2 - y1) / 10)) \
+    $(((x1 + x2) / 2)) $((y1 + (y2 - y1) / 10)) 1000
+}
+
 add() {
   tap 'class="android.widget.EditText"'
   sleep 2
@@ -88,6 +100,8 @@ check_domain() {
     if grep -qE 'text="(Failed to connect|Unable to resolve host|https:[^"]* answered with 5)' "$work/screen"; then
       tap 'text="Check again"'
     fi
+    # Its row is below ours, so what it says may not be on the screen yet.
+    scroll
   done
   cat "$work/screen"
   check_open

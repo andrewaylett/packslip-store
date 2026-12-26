@@ -37,6 +37,7 @@
   <string name="install_cancelled">The installation was cancelled</string>
   <string name="install_failed">Android would not install it, and did not say why</string>
   <string name="updates">Updates</string>
+  <string name="automatic_updates">Update automatically</string>
   <string name="update_needs_you">An update needs your approval</string>
   <string name="update_failed">%1$s could not be updated</string>
   <string name="signer_changed">This is not signed by the same workflow as the last version.</string>

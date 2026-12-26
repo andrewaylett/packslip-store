@@ -80,6 +80,8 @@ sign for a project. Writing our own would be less code to ship, and more to get 
   project with daily releases would never be updated.
 - **The age that the user is shown comes from when it was signed**, according to Sigstore, as every
   release of a project that has just been added is new to us. A publisher could backdate the manifest.
+- **Switching an app's automatic updates off stops only the installing.** We still look, so that the
+  update is offered, and so that a release that fails verification is still reported.
 - **We look for updates every six hours, but try each one only once a day**, as trying could mean
   downloading it all again, or bothering the user again.
 
